@@ -1,7 +1,10 @@
 // The people: Claude, the agents, the sheet of paper in front of each one, and the letters they send each other.
 import * as THREE from './vendor/three.min.js';
 import { AMBER, DEPTS, FONT, INK, colorOf, drawPaper, drawTag, drawWords, words } from './draw.js';
+import { Chains, lord, sack, sleeve } from './costumes.js';
+import { CAGES } from './dungeon.js';
 import { pastime } from './pastimes.js';
+import { is } from './theme.js';
 import { DOOR, SIT, STAGE, THRONE, deskAt, sheet } from './world.js';
 
 const black = new THREE.MeshStandardMaterial({ color: INK, roughness: 0.25 }), white = new THREE.MeshBasicMaterial({ color: '#ffffff' }), gold = new THREE.MeshStandardMaterial({ color: AMBER, roughness: 0.35, metalness: 0.35 });
@@ -45,6 +48,15 @@ function logoCap(img) {
   g.computeVertexNormals(); const cap = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4 })); cap.rotation.x = -0.24; return cap; // tipped up, clear of the paper
 }
 
+// ---- places in the dungeon's cages, for agents whose job is done
+const cells = new Map(); // 'cage:spot:layer' to whoever is in it
+/** The nearest cage with room. When all are full, people pile up. */
+function lockUp(who, from) {
+  const near = CAGES.map((cage, i) => ({ cage, i, far: Math.hypot(cage.gate.x - from.x, cage.gate.z - from.z) })).sort((a, b) => a.far - b.far);
+  for (let layer = 0; ; layer++) for (const { cage, i } of near) for (const [n, [x, z]] of cage.spots.entries()) { const key = `${i}:${n}:${layer}`; if (!cells.has(key)) { cells.set(key, who); return { key, cage, at: new THREE.Vector3(x, who.r * 1.1 + layer * 1.15, z) }; } }
+}
+const letOut = who => { for (const [key, p] of cells) if (p === who) cells.delete(key); };
+
 export class Person {
   constructor(scene, data, logo, arriving) {
     this.scene = scene; this.id = data.id; this.main = data.id === 'main'; this.r = this.main ? 1.05 : 0.55; this.t = Math.random() * 9; this.blink = 2; this.mood = '';
@@ -52,8 +64,8 @@ export class Person {
     this.skin = new THREE.MeshStandardMaterial({ roughness: 0.42 }); this.ball = mesh(G.ball, this.skin, 0, 0, 0); this.ball.castShadow = true; this.ball.userData.open = { type: 'person', id: this.id }; this.body.add(this.ball);
     this.face = new THREE.Group(); this.eyes = [-1, 1].map(s => { const e = mesh(G.dot, black, s * 0.33, 0.12, 0.93, [0.1, 0.16, 0.06]); const shine = mesh(G.dot, white, 0.3, 0.42, 0.85, 0.26); e.add(shine); this.face.add(e, mesh(G.dot, blush, s * 0.58, -0.14, 0.8, [0.13, 0.08, 0.05])); return e; });
     this.mouth = mesh(G.smile, black, 0, -0.08, 0.95); this.mouth.rotation.z = -Math.PI * 0.86; this.oh = mesh(G.dot, black, 0, -0.26, 0.95, [0.1, 0.13, 0.05]); this.face.add(this.mouth, this.oh);
-    if (this.main && logo) this.body.add(logoCap(logo)); else this.body.add(this.face);
-    this.hand = new THREE.Group(); const fist = mesh(G.dot, this.skin, 0, 0, 0, 0.13 * (this.main ? 1.5 : 1)); fist.castShadow = true; const pencil = new THREE.Group(); pencil.add(mesh(G.pencil, wood, 0, 0.05, 0), mesh(G.tip, black, 0, -0.2, 0)); pencil.children[1].rotation.x = Math.PI; pencil.rotation.set(0.5, 0, -0.5); pencil.scale.setScalar(this.main ? 1.5 : 1); this.hand.add(fist, pencil); this.root.add(this.hand);
+    this.dungeon = is('dungeon'); if (this.main && logo) this.body.add(logoCap(logo)); else this.body.add(this.face);
+    this.hand = new THREE.Group(); const fist = mesh(G.dot, this.skin, 0, 0, 0, 0.13 * (this.main ? 1.5 : 1)); fist.castShadow = true; const pencil = new THREE.Group(); pencil.add(mesh(G.pencil, wood, 0, 0.05, 0), mesh(G.tip, black, 0, -0.2, 0)); pencil.children[1].rotation.x = Math.PI; pencil.rotation.set(0.5, 0, -0.5); pencil.scale.setScalar(this.main ? 1.5 : 1); this.hand.add(fist, pencil); this.root.add(this.hand); if (this.dungeon && this.main) this.hand.add(sleeve()); if (this.dungeon && !this.main) this.chains = new Chains(scene);
     this.mark = this.sprite(128, 160, (c, W, H) => { c.fillStyle = AMBER; c.beginPath(); c.roundRect(8, 8, W - 16, H - 40, 34); c.fill(); c.beginPath(); c.moveTo(44, H - 36); c.lineTo(64, H - 6); c.lineTo(84, H - 36); c.fill(); c.fillStyle = INK; c.font = '700 92px Atkinson, sans-serif'; c.textAlign = 'center'; c.fillText('!', W / 2, 98); }, 0.75); this.mark.visible = false;
     this.tag = this.sprite(420, 140, () => {}, 1); this.tag.material.depthTest = true; this.tagSheet = this.tag.userData.sheet;
     if (this.main) { this.words = this.sprite(1120, 470, () => {}, 1.4); this.words.material.depthTest = true; this.words.center.set(0.03, 0.02); this.words.userData.open = { type: 'talk' }; } // the tail points at him
@@ -72,16 +84,19 @@ export class Person {
 
   update(data) {
     const before = this.data; this.data = data; const home = deskAt(data.desk, this.main); const key = `${home.x},${home.z}`;
-    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); this.hat = this.main ? (this.body.children.some(c => c === this.face) ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = true; }); this.body.add(this.hat); } }
-    if (key !== this.home?.key) {
-      this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE : SIT), home.z + (this.main ? -1.9 : -0.95)) };
+    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); this.hat = this.dungeon ? (this.main ? lord() : sack()) : this.main ? (this.body.children.some(c => c === this.face) ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
+    const over = this.dungeon && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
+    if (moved) {
+      this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
       this.board.position.set(home.x, home.y + this.lean.y, home.z + this.lean.z); if (this.pole) { this.pole.position.set(home.x, 0.4, home.z - 0.1); this.pole.visible = !!home.stand; }
-      if (!this.at) { this.at = this.home.seat.clone(); this.seated = true; } else this.walkHome();
+      go = !over;
     }
+    if (over && !this.cell) { this.cell = lockUp(this, home); go = true; } else if (!over && this.cell) { letOut(this); this.cell = null; go = true; }
+    if (go) { if (!this.at) { this.at = (this.cell?.at || this.home.seat).clone(); this.seated = true; } else if (this.cell) this.walkToCell(); else this.walkHome(was); }
     const tag = `${data.name}|${data.label}|${data.status}`; if (tag !== this.tagText) { this.tagText = tag; this.tagSheet.paint((c, W, H) => drawTag(c, W, H, data)); }
     if (before && before.status !== data.status && data.status === 'done') this.pop = 1;
     // out of tokens, out comes the bowl. Finished, and it's phones, face masks and cold drinks, taking turns along the desks
-    const turn = ((data.desk?.seat || 0) + Object.keys(DEPTS).indexOf(data.dept) + 1) % 3; this.play(data.limit ? 'beg' : data.status === 'done' && !this.main ? ['phone', 'spa', 'drink'][turn] : null);
+    const turn = ((data.desk?.seat || 0) + Object.keys(DEPTS).indexOf(data.dept) + 1) % 3; this.play(data.limit ? 'beg' : data.status === 'done' && !this.main && !this.dungeon ? ['phone', 'spa', 'drink'][turn] : null);
     this.stale = true;
   }
 
@@ -92,9 +107,14 @@ export class Person {
     if (mode === 'beg' && !this.main) this.bubble ||= this.sprite(820, 250, (c, W, H) => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(6, 6, W - 12, H - 62, 44); c.fill(); c.beginPath(); c.moveTo(W / 2 - 34, H - 60); c.lineTo(W / 2, H - 8); c.lineTo(W / 2 + 34, H - 60); c.fill(); c.fillStyle = INK; c.textAlign = 'center'; c.font = `76px ${FONT.hand}`; c.fillText('Please, sir, may I have', W / 2, 88); c.fillText('some more… tokens?', W / 2, 164); }, 0.8);
   }
 
-  walkHome() { const aisle = this.home.z + 2.1 > 15.5 ? this.home.z - 2 : this.home.z - 2.2, s = this.home.seat; this.seated = false; this.path = this.main ? [s.clone()] : [new THREE.Vector3(Math.sign(s.x) * 2.05, 0, this.at.z), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; }
+  /** Out along the row, up the side of the room and in through the gate. */
+  walkToCell() { const V = (x, z) => new THREE.Vector3(x, 0, z), { cage, at } = this.cell, aisle = this.home.z - 2.2, from = this.seated ? this.home.seat.x : this.at.x; this.seated = false; this.path = [V(from, aisle), V(cage.way[0][0], aisle), ...cage.way.map(p => V(...p)), at.clone()]; }
+  /** Back out of a cage, as far as the end of the `way` to it. */
+  wayOut(cell) { return [...cell.cage.way].reverse().map(([x, z]) => new THREE.Vector3(x, 0, z)); }
+  walkHome(cell) { if (cell) { const out = this.wayOut(cell), s = this.home.seat, aisle = this.home.z - 2.2; this.seated = false; this.path = [...out, new THREE.Vector3(out.at(-1).x, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; return; } const aisle = this.home.z + 2.1 > 15.5 ? this.home.z - 2 : this.home.z - 2.2, s = this.home.seat; this.seated = false; this.path = this.main ? [s.clone()] : [new THREE.Vector3(Math.sign(s.x) * 2.05, 0, this.at.z), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; }
   leave() { if (this.leaving) return; this.leaving = true; if (this.mode !== 'phone') this.play(null); // still scrolling on the way out
-    this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()]; }
+    this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()];
+    if (this.cell) { const [out] = this.wayOut(this.cell); this.path = [out, new THREE.Vector3(0, 0, out.z), DOOR.clone()]; letOut(this); this.cell = null; } }
 
   paint(floor) { this.stale = false; this.painted = performance.now(); this.paper.paint((c, W, H) => { this.spots = drawPaper(c, W, H, this.data, floor); }); }
   nod() { this.pop = 1; }
@@ -111,9 +131,10 @@ export class Person {
       if (left <= step) { this.at.set(to.x, this.at.y, to.z); this.path.shift(); if (!this.path.length) { if (this.leaving) return true; this.seated = true; this.nod(); } } else { this.at.x += dx / left * step; this.at.z += dz / left * step; }
       this.at.y = ease(this.at.y, last ? to.y : r, dt, 7); hop = still ? 0 : Math.abs(Math.sin(this.t * 9)) * 0.34; turn = Math.atan2(dx, dz); tilt = 0.12;
     } else if (this.seated) {
-      this.at.lerp(this.home.seat, 1 - Math.exp(-8 * dt));
+      this.at.lerp(this.cell?.at || this.home.seat, 1 - Math.exp(-8 * dt));
       if (!still) { if (s === 'working') { nodX = 0.16 + Math.sin(this.t * 5) * 0.025; hop = Math.abs(Math.sin(this.t * 5)) * 0.03; } else if (s === 'needs-you') { hop = Math.max(0, Math.sin(this.t * 4.5)) * 0.24; } else if (s === 'thinking' || s === 'waiting') { nodX = -0.14; tilt = Math.sin(this.t * 0.9) * 0.1; hop = Math.sin(this.t * 1.6) * 0.03; } else hop = Math.sin(this.t * 1.3) * 0.025; }
       if (s === 'needs-you' || s === 'idle' || s === 'done') turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); // looks up at visitors
+      if (this.cell) turn = Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z); // watches you go by
     }
     const fun = this.seated && this.fun?.pose(still ? 0.4 : this.t); if (fun) { nodX = fun.lean || 0; tilt = fun.tilt || 0; hop = (still ? 0 : fun.hop || 0) + (fun.rise || 0); if (!fun.follow) turn = fun.turn || 0; else turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); if (fun.breath) this.body.scale.setScalar(r * fun.breath); if (fun.mouth) this.mouth.position.z = fun.mouth; }
     this.pop = Math.max(0, this.pop - dt * 1.6); if (!still) hop += Math.sin(this.pop * Math.PI) * 0.5;
@@ -122,12 +143,12 @@ export class Person {
 
     // face
     this.blink -= dt; if (this.blink < -0.12) this.blink = 1.8 + Math.random() * 4;
-    const shut = this.blink < 0, happy = s === 'done' && !fun, look = fun ? fun.gaze || 0 : s === 'thinking' || s === 'waiting' ? 0.07 : 0, wide = fun?.eyes ?? 1;
+    const shut = this.blink < 0, happy = s === 'done' && !fun && !this.cell, glum = s === 'failed' || !!this.cell, look = fun ? fun.gaze || 0 : s === 'thinking' || s === 'waiting' ? 0.07 : 0, wide = fun?.eyes ?? 1;
     for (const e of this.eyes) { e.visible = wide > 0; e.scale.set(0.1 * Math.max(1, wide * 0.9), shut ? 0.02 : happy ? 0.05 : 0.16 * wide, 0.06); e.children[0].scale.setScalar(0.26 * (fun?.shine || 1)); e.position.y = ease(e.position.y, 0.12 + look, dt, 8); }
-    this.oh.visible = s === 'needs-you'; this.mouth.visible = !this.oh.visible; this.mouth.rotation.z = s === 'failed' ? Math.PI * 0.14 : -Math.PI * 0.86; this.mouth.position.y = s === 'failed' ? -0.42 : -0.08; this.mouth.scale.setScalar(happy || this.mode === 'spa' ? 1.25 : this.mode === 'beg' ? 0.8 + Math.sin(this.t * 11) * 0.04 : 1);
+    this.oh.visible = s === 'needs-you'; this.mouth.visible = !this.oh.visible; this.mouth.rotation.z = glum ? Math.PI * 0.14 : -Math.PI * 0.86; this.mouth.position.y = glum ? -0.42 : -0.08; this.mouth.scale.setScalar(happy || this.mode === 'spa' ? 1.25 : this.mode === 'beg' ? 0.8 + Math.sin(this.t * 11) * 0.04 : 1);
 
     // hand and pencil: busy hands write along the top of the paper
-    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length && !this.fun; const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
+    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length && !this.fun; if (this.chains) { this.chains.mesh.visible = !!this.seated && !this.cell; if (this.chains.mesh.visible) this.chains.hang(this.root.position, r, this.body.rotation.y, this.home); } if (!still) this.hat?.userData.tick?.(this.t); const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
     this.hand.position.set(ease(this.hand.position.x, hx, dt, 10), ease(this.hand.position.y, hy, dt, 10), ease(this.hand.position.z, hz, dt, 10)); this.hand.children[1].visible = s !== 'needs-you' && s !== 'done';
 
     // tags stay readable from a distance, and step aside when you are close enough to read the paper
@@ -137,7 +158,7 @@ export class Person {
     return false;
   }
 
-  dispose() { this.fun?.done(); const shared = Object.values(G); for (const g of [this.root, this.board]) g.traverse(o => { if (o.isMesh && !shared.includes(o.geometry)) o.geometry.dispose(); }); this.bubble?.userData.sheet.map.dispose(); this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); this.words?.userData.sheet.map.dispose(); }
+  dispose() { letOut(this); this.chains?.dispose(); this.fun?.done(); const shared = Object.values(G); for (const g of [this.root, this.board]) g.traverse(o => { if (o.isMesh && !shared.includes(o.geometry)) o.geometry.dispose(); }); this.bubble?.userData.sheet.map.dispose(); this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); this.words?.userData.sheet.map.dispose(); }
 }
 
 // ---------------------------------------------------------------- letters

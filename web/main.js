@@ -1,9 +1,10 @@
 // Puts it together: listens to the office feed, keeps the 3D floor in step with it, and runs the frame loop.
 import * as THREE from './vendor/three.min.js';
 import { Letter, Person, STAGE_TOP } from './crew.js';
-import { drawC4, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
+import { chalkDust, drawC4, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
 import { Panel } from './panel.js';
 import { Talk } from './talk.js';
+import { is, turnTo, upNext } from './theme.js';
 import { Walk } from './walk.js';
 import { BOARDS, DOOR, buildWorld } from './world.js';
 
@@ -17,9 +18,11 @@ if (logo) setLogo(logo);
 
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' }); } catch { document.body.classList.add('flat'); }
-const scene = new THREE.Scene(); scene.background = new THREE.Color('#bfe0ea'); scene.fog = new THREE.Fog('#bfe0ea', 60, 150);
+const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 400);
-const world = buildWorld(scene);
+/** Puts up the building in whichever theme is on. */
+function build() { const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
+let world = build();
 if (renderer) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
 
 // ---- pointing at things
@@ -27,7 +30,7 @@ const ray = new THREE.Raycaster(), spot = new THREE.Vector2();
 function under(x, y) {
   spot.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(spot, camera);
   const boss = people.get('main'), targets = [world.usage.mesh, ...Object.values(world.boards).map(b => b.mesh), ...[...people.values()].flatMap(p => (p.leaving ? [] : [p.ball, p.front])), ...(boss?.root.visible && boss.words.visible ? [boss.words] : [])];
-  const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
+  targets.push(...world.button); const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
   const find = (spots, W, H) => spots?.find(s => { const x = hit.uv.x * W, y = (1 - hit.uv.y) * H; return x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h; });
   if (open?.id === 'shots') { const pic = find(shotSpots, ...BOARDS.shots.px); return pic ? { type: 'shot', id: pic.id } : open; }
   const p = open?.type === 'person' && people.get(open.id); // a button on someone's paper?
@@ -67,7 +70,7 @@ const go = {
 const panel = new Panel(go), at = new THREE.Vector3();
 /** Whether Claude's speech bubble is on screen and close enough to read. */
 const bubbleInView = () => { const w = people.get('main')?.words; if (!w?.visible || !w.parent.visible) return false; w.getWorldPosition(at); if (at.distanceTo(camera.position) > 11) return false; at.project(camera); return at.z < 1 && Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.9; };
-const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : panel.show(hit));
+const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'theme' ? changeTheme() : panel.show(hit));
 walk.shift = () => -beside(34);
 const aboveLabel = () => { document.querySelector('#above').textContent = walk.far ? 'Walk around' : 'See from above'; };
 
@@ -112,6 +115,17 @@ function sync(arriving = true) {
   people.get('main')?.speak(f.talk); talk.update(f); panel.staff(f); panel.fill(f);
 }
 
+/** The button by the door: takes the building down and puts it up again in the next theme, with everyone in it and you still standing there. */
+let changing = false;
+function changeTheme() {
+  if (changing) return; changing = true; world.press();
+  setTimeout(() => {
+    for (const p of people.values()) p.dispose(); people.clear(); for (const l of letters.splice(0)) scene.remove(l.o); scene.remove(world.place);
+    world.place.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.dispose?.(); });
+    turnTo(upNext()); world = build(); walk.blocks = world.blocks; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
+  }, 160);
+}
+
 const JOBS = {
   sign: [f => [f.project, f.ended, f.main.status, f.agents.map(a => a.status)], drawSign],
   kanban: [f => [f.board], drawKanban],
@@ -125,7 +139,7 @@ const order = Object.keys(JOBS);
 function paintOneBoard() {
   for (let i = 0; i < order.length; i++) {
     const id = order.shift(); order.push(id); const [key, draw] = JOBS[id], k = JSON.stringify(key(current));
-    if (boardKeys[id] !== k) { boardKeys[id] = k; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => draw(c, W, H, current)); return; }
+    if (boardKeys[id] !== k) { boardKeys[id] = k; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => { draw(c, W, H, current); if (is('dungeon') && id !== 'sign' && id !== 'shots') chalkDust(c, W, H); }); return; }
   }
 }
 
@@ -170,6 +184,7 @@ renderer?.setAnimationLoop(now => {
     }
     paintOneBoard();
   }
+  for (const c of world.cages) c.swing([...people.values()].some(p => p.path.length && Math.hypot(p.at.x - c.gate.x, p.at.z - c.gate.z) < 2.6) ? 1 : 0, dt);
   for (let i = letters.length - 1; i >= 0; i--) if (letters[i].frame(dt)) letters.splice(i, 1);
   renderer.render(scene, camera);
 });

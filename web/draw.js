@@ -1,5 +1,6 @@
 // Everything drawn on a flat surface: desk papers, whiteboards, name tags and signs.
 import { along, layOut } from './layout.js';
+import { is } from './theme.js';
 
 export const FONT = {
   hand: '"Patrick Hand", "Segoe Print", cursive',
@@ -8,6 +9,19 @@ export const FONT = {
 };
 export const INK = '#16282d', SOFT = '#5d6f74', LINE = '#c9d3d4', PAPER = '#fdfcf8';
 export const RED = '#c93a28', GREEN = '#23804f', BLUE = '#1f63b5', AMBER = '#f2b632';
+
+/** What the boards are written in: pens on white, or chalk on dark purple slate. */
+const PENS = { back: '#fcfefe', ink: INK, soft: SOFT, line: LINE, red: RED, green: GREEN, blue: BLUE, card: '#fff', over: '#f0f4f4', need: '#ffe9a6', thin: '#e6ecec', you: '#dfe9ea', label: 'rgba(252,254,254,.95)', wire: '#8b9da2', lid: '#c3e5d0', note: '#fff1b5' };
+const CHALK = { back: '#2d2042', ink: '#fbf9f4', soft: '#d5cde2', line: 'rgba(251,249,244,.5)', red: '#ffc9bd', green: '#fbf9f4', blue: '#fbf9f4', card: '#382950', over: '#271b39', need: '#6a4a1c', thin: 'rgba(251,249,244,.28)', you: '#574575', label: 'rgba(45,32,66,.95)', wire: '#b9aecb', lid: '#4a3a66', note: '#3b2b54' };
+export const boardColours = () => (is('dungeon') ? CHALK : PENS);
+const on = boardColours, paper = () => (is('dungeon') ? '#f0e2bf' : PAPER);
+
+/** Goes over a finished slate, so the writing looks rubbed on rather than printed. */
+let grain = null;
+export function chalkDust(c, W, H) {
+  if (!grain) { grain = Object.assign(document.createElement('canvas'), { width: 512, height: 512 }); const g = grain.getContext('2d'); for (let i = 0; i < 9000; i++) { g.fillStyle = i % 9 ? `rgba(45,32,66,${0.25 + Math.random() * 0.45})` : 'rgba(255,255,255,.07)'; g.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2.4, 1 + Math.random() * 1.6); } }
+  c.fillStyle = c.createPattern(grain, 'repeat'); c.fillRect(0, 0, W, H);
+}
 
 export const DEPTS = {
   planning: { name: 'Planning', color: '#8b72ea' },
@@ -82,7 +96,10 @@ export function drawFace(c, x, y, r, p, mood = p?.status) {
   }
   c.beginPath();
   if (mood === 'needs-you') { c.arc(0, r * 0.38, r * 0.12, 0, 7); c.fill(); } else if (mood === 'failed') { c.arc(0, r * 0.58, r * 0.22, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); } else { c.arc(0, r * 0.2, r * 0.26, Math.PI * 0.2, Math.PI * 0.8); c.stroke(); }
-  if (p?.id === 'main') { c.beginPath(); c.fillStyle = AMBER; const k = r * 0.5, b = -r * 0.82; c.moveTo(-k, b); c.lineTo(-k * 1.1, b - r * 0.5); c.lineTo(-k * 0.5, b - r * 0.22); c.lineTo(0, b - r * 0.62); c.lineTo(k * 0.5, b - r * 0.22); c.lineTo(k * 1.1, b - r * 0.5); c.lineTo(k, b); c.fill(); }
+  if (p?.id === 'main' && is('dungeon')) { // a white beard, and a crown of fire
+    c.fillStyle = '#fff'; c.strokeStyle = 'rgba(22,40,45,.35)'; c.lineWidth = Math.max(1, r * 0.04); c.beginPath(); c.moveTo(-r * 0.62, r * 0.3); c.quadraticCurveTo(0, r * 0.72, r * 0.62, r * 0.3); c.quadraticCurveTo(r * 0.6, r * 0.95, 0, r * 1.3); c.quadraticCurveTo(-r * 0.6, r * 0.95, -r * 0.62, r * 0.3); c.fill(); c.stroke();
+    for (const [color, k] of [['#ff5a14', 1], ['#ffc04a', 0.55]]) { c.fillStyle = color; for (const [x, h] of [[-0.42, 0.42], [0, 0.6], [0.42, 0.42]]) { c.beginPath(); c.moveTo(x * r - r * 0.24 * k, -r * 0.78); c.quadraticCurveTo(x * r - r * 0.2 * k, -r * (0.8 + h * 0.5 * k), x * r, -r * (0.8 + h * k)); c.quadraticCurveTo(x * r + r * 0.2 * k, -r * (0.8 + h * 0.5 * k), x * r + r * 0.24 * k, -r * 0.78); c.fill(); } }
+  } else if (p?.id === 'main') { c.beginPath(); c.fillStyle = AMBER; const k = r * 0.5, b = -r * 0.82; c.moveTo(-k, b); c.lineTo(-k * 1.1, b - r * 0.5); c.lineTo(-k * 0.5, b - r * 0.22); c.lineTo(0, b - r * 0.62); c.lineTo(k * 0.5, b - r * 0.22); c.lineTo(k * 1.1, b - r * 0.5); c.lineTo(k, b); c.fill(); }
   c.restore();
 }
 
@@ -120,7 +137,7 @@ function step(c, st, x, y, w, size) {
 /** The big sheet on a desk. `k` scales the type: Claude's own sheet is larger. Returns where its buttons are, so a click can find them. */
 export function drawPaper(c, W, H, p, floor) {
   const main = p.id === 'main', k = main ? 1.36 : 1.08, m = 54 * k, w = W - m * 2, need = p.status === 'needs-you', now = Date.now();
-  c.fillStyle = need ? '#ffe9a6' : PAPER; c.fillRect(0, 0, W, H);
+  c.fillStyle = need ? '#ffe9a6' : paper(); c.fillRect(0, 0, W, H);
   c.fillStyle = main ? INK : colorOf(p); c.fillRect(0, 0, W, 18 * k);
 
   let y = 98 * k;
@@ -175,12 +192,12 @@ export function drawPaper(c, W, H, p, floor) {
 // ---------------------------------------------------------------- boards
 
 function board(c, W, H, title, note = '') {
-  c.fillStyle = '#fcfefe'; c.fillRect(0, 0, W, H);
-  set(c, 78, FONT.hand); c.fillText(title, 48, 92); const w = c.measureText(title).width;
-  if (note) { set(c, 34, FONT.text, SOFT); c.fillText(fit(c, note, W - w - 150), 48 + w + 32, 90); }
+  c.fillStyle = on().back; c.fillRect(0, 0, W, H); if (is('dungeon')) for (const [x, y, w] of [[0.2, 0.3, 0.4], [0.7, 0.7, 0.5], [0.85, 0.2, 0.3]]) { const g = c.createRadialGradient(x * W, y * H, 0, x * W, y * H, w * W); g.addColorStop(0, 'rgba(255,255,255,.05)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); } // where it was last wiped
+  set(c, 78, FONT.hand, on().ink); c.fillText(title, 48, 92); const w = c.measureText(title).width;
+  if (note) { set(c, 34, FONT.text, on().soft); c.fillText(fit(c, note, W - w - 150), 48 + w + 32, 90); }
 }
 
-const COLS = [['todo', 'To do', SOFT], ['doing', 'Doing', BLUE], ['you', 'Needs you', RED], ['done', 'Done', GREEN]];
+const COLS = [['todo', 'To do', 'soft'], ['doing', 'Doing', 'blue'], ['you', 'Needs you', 'red'], ['done', 'Done', 'green']];
 
 export function drawKanban(c, W, H, f) {
   const people = everyone(f); const total = Object.values(f.board).reduce((n, l) => n + l.length, 0);
@@ -188,12 +205,12 @@ export function drawKanban(c, W, H, f) {
   const pad = 40, cw = (W - pad * 2) / 4, top = 130, nw = (cw - 60) / 2, nh = 210, rows = Math.floor((H - top - 72) / (nh + 16));
   COLS.forEach(([key, name, color], i) => {
     const x = pad + i * cw, cards = f.board[key];
-    if (i) { c.fillStyle = LINE; c.fillRect(x - 6, top - 6, 3, H - top - 24); }
-    set(c, 50, FONT.hand, color); c.fillText(name, x + 16, top + 42); const tw = c.measureText(name).width;
-    set(c, 34, FONT.text, SOFT); c.fillText(String(cards.length), x + 32 + tw, top + 40);
+    if (i) { c.fillStyle = on().line; c.fillRect(x - 6, top - 6, 3, H - top - 24); }
+    set(c, 50, FONT.hand, on()[color]); c.fillText(name, x + 16, top + 42); const tw = c.measureText(name).width;
+    set(c, 34, FONT.text, on().soft); c.fillText(String(cards.length), x + 32 + tw, top + 40);
     const max = rows * 2, shown = cards.length > max ? cards.slice(0, max - 1) : cards;
     shown.forEach((card, n) => sticky(c, x + 14 + (n % 2) * (nw + 16), top + 66 + Math.floor(n / 2) * (nh + 16), nw, nh, card, people[card.who], key));
-    if (cards.length > max) { const n = max - 1; set(c, 40, FONT.hand, SOFT); c.fillText(`and ${cards.length - n} more`, x + 30 + (n % 2) * (nw + 16), top + 180 + Math.floor(n / 2) * (nh + 16)); }
+    if (cards.length > max) { const n = max - 1; set(c, 40, FONT.hand, on().soft); c.fillText(`and ${cards.length - n} more`, x + 30 + (n % 2) * (nw + 16), top + 180 + Math.floor(n / 2) * (nh + 16)); }
   });
 }
 
@@ -201,11 +218,12 @@ function sticky(c, x, y, w, h, card, who, col) {
   const tilt = ((card.id.charCodeAt(card.id.length - 1) * 7) % 5 - 2) * 0.006;
   c.save(); c.translate(x + w / 2, y + h / 2); c.rotate(tilt); c.translate(-w / 2, -h / 2);
   c.shadowColor = 'rgba(20,40,45,.22)'; c.shadowBlur = 10; c.shadowOffsetY = 5;
-  c.fillStyle = who && who.id !== 'main' ? tint(colorOf(who), 0.72) : '#fff1b5'; c.fillRect(0, 0, w, h); c.shadowColor = 'transparent';
-  if (col === 'done') { c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(0, 0, w, h); }
-  set(c, 31, FONT.text, card.bad ? RED : INK, 700); const y2 = block(c, card.title, 16, 10, w - 32, 3, 35);
-  const left = Math.floor((h - y2 - 50) / 29); if (card.note && left > 0) { set(c, 25, FONT.text, SOFT); block(c, card.note, 16, y2 + 3, w - 32, left, 29); }
-  if (who) { drawFace(c, 34, h - 28, 18, who); set(c, 28, FONT.hand, INK); c.fillText(who.name, 62, h - 18); }
+  const slate = is('dungeon'); c.fillStyle = slate ? on().note : who && who.id !== 'main' ? tint(colorOf(who), 0.72) : on().note; c.fillRect(0, 0, w, h); c.shadowColor = 'transparent';
+  if (slate) { c.strokeStyle = on().ink; c.lineWidth = 3; c.globalAlpha = col === 'done' ? 0.45 : 0.9; c.strokeRect(2, 2, w - 4, h - 4); c.globalAlpha = 1; }
+  if (col === 'done' && !slate) { c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(0, 0, w, h); }
+  set(c, 31, FONT.text, card.bad ? on().red : on().ink, 700); const y2 = block(c, card.title, 16, 10, w - 32, 3, 35);
+  const left = Math.floor((h - y2 - 50) / 29); if (card.note && left > 0) { set(c, 25, FONT.text, on().soft); block(c, card.note, 16, y2 + 3, w - 32, left, 29); }
+  if (who) { drawFace(c, 34, h - 28, 18, who); set(c, 28, FONT.hand, on().ink); c.fillText(who.name, 62, h - 18); }
   c.restore();
 }
 
@@ -219,19 +237,19 @@ export function drawTeam(c, W, H, f) {
   const w = (W - 96 - side - gap * (cols - 1)) / cols, h = (H - top - 40 - gap * (rows - 1)) / rows, k = dense ? 0.74 : 1;
   staff.slice(0, cols * rows).forEach((p, i) => {
     const x = 48 + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap), need = p.status === 'needs-you', over = p.status === 'done' || p.status === 'failed';
-    c.fillStyle = need ? '#ffe9a6' : over ? '#f0f4f4' : '#fff'; round(c, x, y, w, h, 18); c.fill(); c.lineWidth = 4; c.strokeStyle = need ? '#d9a21b' : p.id === 'main' ? INK : colorOf(p); c.stroke();
+    c.fillStyle = need ? on().need : over ? on().over : on().card; round(c, x, y, w, h, 18); c.fill(); c.lineWidth = 4; c.strokeStyle = need ? '#d9a21b' : p.id === 'main' ? on().ink : colorOf(p); c.stroke();
     drawFace(c, x + 66 * k, y + (p.id === 'main' ? 78 : 66) * k, 42 * k, p);
-    set(c, 54 * k, FONT.hand); c.fillText(fit(c, p.name, w - 150 * k), x + 126 * k, y + 62 * k);
-    set(c, 28 * k, FONT.text, SOFT); c.fillText(fit(c, p.role, w - 150 * k), x + 126 * k, y + 100 * k);
+    set(c, 54 * k, FONT.hand, on().ink); c.fillText(fit(c, p.name, w - 150 * k), x + 126 * k, y + 62 * k);
+    set(c, 28 * k, FONT.text, on().soft); c.fillText(fit(c, p.role, w - 150 * k), x + 126 * k, y + 100 * k);
     let yy = y + 128 * k; const iw = w - 44 * k, bottom = y + h - 22 * k;
-    if (p.id !== 'main') { set(c, 28 * k, FONT.text, INK, 700); yy = block(c, p.job, x + 22 * k, yy, iw, dense ? 1 : 2, 34 * k) + 6; }
-    set(c, 36 * k, FONT.hand, need ? RED : over ? GREEN : BLUE); yy = block(c, p.label, x + 22 * k, yy, iw, 1, 40 * k);
-    set(c, 27 * k, FONT.text, SOFT); const more = need ? p.ask?.text : over ? p.result : p.now?.text || p.saying; if (more) block(c, more.replace(/\s+/g, ' '), x + 22 * k, yy + 2, iw, Math.max(0, Math.floor((bottom - yy - 4) / (33 * k))), 33 * k);
+    if (p.id !== 'main') { set(c, 28 * k, FONT.text, on().ink, 700); yy = block(c, p.job, x + 22 * k, yy, iw, dense ? 1 : 2, 34 * k) + 6; }
+    set(c, 36 * k, FONT.hand, need ? on().red : over ? on().green : on().blue); yy = block(c, p.label, x + 22 * k, yy, iw, 1, 40 * k);
+    set(c, 27 * k, FONT.text, on().soft); const more = need ? p.ask?.text : over ? p.result : p.now?.text || p.saying; if (more) block(c, more.replace(/\s+/g, ' '), x + 22 * k, yy + 2, iw, Math.max(0, Math.floor((bottom - yy - 4) / (33 * k))), 33 * k);
   });
-  if (staff.length > cols * rows) { set(c, 34, FONT.text, SOFT); c.textAlign = 'right'; c.fillText(`and ${staff.length - cols * rows} more at work`, W - 48 - side, 90); }
+  if (staff.length > cols * rows) { set(c, 34, FONT.text, on().soft); c.textAlign = 'right'; c.fillText(`and ${staff.length - cols * rows} more at work`, W - 48 - side, 90); }
   if (!earlier) return;
-  const x = W - side + 6; set(c, 44, FONT.hand, SOFT); c.fillText('Finished earlier', x, top + 34);
-  f.past.slice(0, 8).forEach((p, i) => { const y = top + 92 + i * 80; drawFace(c, x + 24, y, 22, p, 'done'); set(c, 30, FONT.text, INK, 700); c.fillText(fit(c, p.name, 460), x + 60, y - 2); set(c, 26, FONT.text, SOFT); c.fillText(fit(c, p.job, side - 130), x + 60, y + 30); });
+  const x = W - side + 6; set(c, 44, FONT.hand, on().soft); c.fillText('Finished earlier', x, top + 34);
+  f.past.slice(0, 8).forEach((p, i) => { const y = top + 92 + i * 80; drawFace(c, x + 24, y, 22, p, 'done'); set(c, 30, FONT.text, on().ink, 700); c.fillText(fit(c, p.name, 460), x + 60, y - 2); set(c, 26, FONT.text, on().soft); c.fillText(fit(c, p.job, side - 130), x + 60, y + 30); });
 }
 
 export function drawMessages(c, W, H, f) {
@@ -239,13 +257,13 @@ export function drawMessages(c, W, H, f) {
   board(c, W, H, 'Messages', list.length ? '' : 'What Claude and its agents tell each other shows up here.');
   let y = 140;
   for (const m of list) {
-    const from = people[m.from], to = people[m.to]; set(c, 31, FONT.text, INK); const lines = wrap(c, m.text.replace(/\s+/g, ' '), W - 180, 2); const h = 56 + lines.length * 39 + 20;
+    const from = people[m.from], to = people[m.to]; set(c, 31, FONT.text, on().ink); const lines = wrap(c, m.text.replace(/\s+/g, ' '), W - 180, 2); const h = 56 + lines.length * 39 + 20;
     if (y + h > H - 16) break;
-    if (from && from.id !== 'you') drawFace(c, 82, y + 44, 30, from, m.kind === 'report' ? 'done' : 'working'); else { c.beginPath(); c.arc(82, y + 44, 30, 0, 7); c.fillStyle = '#dfe9ea'; c.fill(); set(c, 26, FONT.text, INK, 700); c.textAlign = 'center'; c.fillText('You', 82, y + 53); }
-    set(c, 42, FONT.hand, m.kind === 'stopped' ? RED : INK); const t = `${from?.name || m.from} to ${to?.name || m.to}`; c.fillText(t, 132, y + 42); const tw = c.measureText(t).width;
-    set(c, 26, FONT.text, SOFT); c.fillText(clock(m.t), 132 + tw + 20, y + 40);
-    set(c, 31, FONT.text, INK); lines.forEach((l, i) => c.fillText(l, 132, y + 84 + i * 39));
-    y += h; c.fillStyle = '#e6ecec'; c.fillRect(132, y - 8, W - 180, 2);
+    if (from && from.id !== 'you') drawFace(c, 82, y + 44, 30, from, m.kind === 'report' ? 'done' : 'working'); else { c.beginPath(); c.arc(82, y + 44, 30, 0, 7); c.fillStyle = on().you; c.fill(); set(c, 26, FONT.text, on().ink, 700); c.textAlign = 'center'; c.fillText('You', 82, y + 53); }
+    set(c, 42, FONT.hand, m.kind === 'stopped' ? on().red : on().ink); const t = `${from?.name || m.from} to ${to?.name || m.to}`; c.fillText(t, 132, y + 42); const tw = c.measureText(t).width;
+    set(c, 26, FONT.text, on().soft); c.fillText(clock(m.t), 132 + tw + 20, y + 40);
+    set(c, 31, FONT.text, on().ink); lines.forEach((l, i) => c.fillText(l, 132, y + 84 + i * 39));
+    y += h; c.fillStyle = on().thin; c.fillRect(132, y - 8, W - 180, 2);
   }
 }
 
@@ -257,14 +275,14 @@ export function drawShots(c, W, H, f, thumb) {
   let people = photographers(f); const any = people.some(([, list]) => list.length), spots = [];
   board(c, W, H, 'Screenshots', any ? 'Newest first. Click one to see it full size.' : 'Pictures that Claude and its agents take or open appear here.');
   let more = 0; if (people.length > 9) { const keep = new Set([...people].sort((a, b) => !!b[1].length - !!a[1].length).slice(0, 9)); more = people.length - 9; people = people.filter(p => keep.has(p)); }
-  if (more) { set(c, 34, FONT.text, SOFT); c.textAlign = 'right'; c.fillText(`and ${more} more without pictures`, W - 48, 90); }
+  if (more) { set(c, 34, FONT.text, on().soft); c.textAlign = 'right'; c.fillText(`and ${more} more without pictures`, W - 48, 90); }
   const pad = 40, top = 130, parts = people.reduce((n, [, list]) => n + (list.length ? 2.4 : 1), 0); let x = pad;
   people.forEach(([p, list], i) => {
     const cw = (W - pad * 2) * (list.length ? 2.4 : 1) / parts, iw = cw - 32, y0 = top + 124;
-    if (i) { c.fillStyle = LINE; c.fillRect(x - 2, top - 4, 3, H - top - 26); }
+    if (i) { c.fillStyle = on().line; c.fillRect(x - 2, top - 4, 3, H - top - 26); }
     const count = list.length ? `${list.length} picture${list.length === 1 ? '' : 's'}` : 'None yet';
-    if (cw > 270) { drawFace(c, x + 50, top + 46, 32, p); set(c, 48, FONT.hand); c.fillText(fit(c, p.name, iw - 92), x + 98, top + 44); set(c, 26, FONT.text, SOFT); c.fillText(count, x + 98, top + 80); } else { // narrow columns stack the heading, so the whole name still fits
-      drawFace(c, x + cw / 2, top + 40, 32, p); set(c, 46, FONT.hand); c.textAlign = 'center'; c.fillText(fit(c, p.name, cw - 12), x + cw / 2, top + 118); set(c, 25, FONT.text, SOFT); c.textAlign = 'center'; c.fillText(count, x + cw / 2, top + 152); }
+    if (cw > 270) { drawFace(c, x + 50, top + 46, 32, p); set(c, 48, FONT.hand, on().ink); c.fillText(fit(c, p.name, iw - 92), x + 98, top + 44); set(c, 26, FONT.text, on().soft); c.fillText(count, x + 98, top + 80); } else { // narrow columns stack the heading, so the whole name still fits
+      drawFace(c, x + cw / 2, top + 40, 32, p); set(c, 46, FONT.hand, on().ink); c.textAlign = 'center'; c.fillText(fit(c, p.name, cw - 12), x + cw / 2, top + 118); set(c, 25, FONT.text, on().soft); c.textAlign = 'center'; c.fillText(count, x + cw / 2, top + 152); }
     if (list.length) {
       const across = Math.max(1, Math.min(4, list.length, Math.round(iw / 400))), room = H - y0 - 34, down = Math.min(3, Math.ceil(list.length / across)), gap = 22, w = (iw - gap * (across - 1)) / across, h = Math.min((room - gap * (down - 1)) / down, w * 1.15 + 46);
       list.slice(0, across * down).forEach((s, n) => photo(c, x + 16 + (n % across) * (w + gap), y0 + Math.floor(n / across) * (h + gap), w, h, s, thumb(s), spots));
@@ -278,9 +296,9 @@ function photo(c, x, y, w, h, s, img, spots) {
   const roomH = h - 44, k = img ? Math.min((w - 20) / img.width, (roomH - 20) / img.height) : 1, iw = img ? img.width * k : w - 20, ih = img ? img.height * k : roomH - 20, px = x + (w - iw) / 2, py = y + 10;
   c.save(); c.shadowColor = 'rgba(20,40,45,.28)'; c.shadowBlur = 14; c.shadowOffsetY = 5; c.fillStyle = '#fff'; c.fillRect(px - 9, py - 9, iw + 18, ih + 18); c.restore();
   if (img) c.drawImage(img, px, py, iw, ih); else { c.fillStyle = '#e6ecec'; c.fillRect(px, py, iw, ih); }
-  c.lineWidth = 2; c.strokeStyle = '#c2cccd'; c.strokeRect(px - 9, py - 9, iw + 18, ih + 18); c.beginPath(); c.arc(x + w / 2, py - 7, 11, 0, 7); c.fillStyle = RED; c.fill();
-  set(c, 24, FONT.text, SOFT); const t = clock(s.t), tw = c.measureText(t).width; set(c, 25, FONT.text, INK); const name = fit(c, s.name, Math.max(60, w - tw - 16)), nw = c.measureText(name).width, tx = x + (w - nw - 12 - tw) / 2, ty = py + ih + 40;
-  c.fillText(name, tx, ty); set(c, 24, FONT.text, SOFT); c.fillText(t, tx + nw + 12, ty);
+  c.lineWidth = 2; c.strokeStyle = '#c2cccd'; c.strokeRect(px - 9, py - 9, iw + 18, ih + 18); c.beginPath(); c.arc(x + w / 2, py - 7, 11, 0, 7); c.fillStyle = on().red; c.fill();
+  set(c, 24, FONT.text, on().soft); const t = clock(s.t), tw = c.measureText(t).width; set(c, 25, FONT.text, on().ink); const name = fit(c, s.name, Math.max(60, w - tw - 16)), nw = c.measureText(name).width, tx = x + (w - nw - 12 - tw) / 2, ty = py + ih + 40;
+  c.fillText(name, tx, ty); set(c, 24, FONT.text, on().soft); c.fillText(t, tx + nw + 12, ty);
   spots.push({ id: s.id, x: px - 9, y: py - 9, w: iw + 18, h: ih + 62 });
 }
 
@@ -299,23 +317,23 @@ export function drawC4(c, W, H, f, level) {
   const c4 = f.c4, L = c4.data[level] || { nodes: [] }, nodes = (L.nodes || []).slice(0, 12), people = everyone(f), problem = c4.problems?.[0];
   const title = { context: 'C4: context', containers: 'C4: containers', components: `C4: components${L.of ? ` of ${L.of}` : ''}` }[level];
   board(c, W, H, title, problem ? '' : c4.source === 'sketch' ? 'A rough sketch from your folders. Ask Claude to “draw the C4” for the real one.' : '');
-  if (problem) { set(c, 32, FONT.text, RED); c.fillText(fit(c, `Couldn't read .office/c4.json: ${problem}`, W - 96), 48, 134); }
-  if (!nodes.length) { set(c, 44, FONT.hand, SOFT); c.fillText('Nothing to show at this level yet.', 48, 220); return; }
+  if (problem) { set(c, 32, FONT.text, on().red); c.fillText(fit(c, `Couldn't read .office/c4.json: ${problem}`, W - 96), 48, 134); }
+  if (!nodes.length) { set(c, 44, FONT.hand, on().soft); c.fillText('Nothing to show at this level yet.', 48, 220); return; }
   const { box, lines, gapX, w: bw, h: bh } = layOut(nodes, L.links || [], { left: 48, right: W - 48, top: 160, bottom: H - 40 }), live = id => c4.live[`${level}:${id}`];
 
   for (const { link, way, hops, lanes } of lines) {
-    const active = live(link.from) && live(link.to), end = hops.at(-1).q; c.strokeStyle = c.fillStyle = active ? INK : '#8b9da2'; c.lineWidth = active ? 6 : 4;
+    const active = live(link.from) && live(link.to), end = hops.at(-1).q; c.strokeStyle = c.fillStyle = active ? on().ink : on().wire; c.lineWidth = active ? 6 : 4;
     c.beginPath(); hops.forEach(({ p, q }, i) => { const stop = i < hops.length - 1 ? q[0] : q[0] - way * 22, m = (p[0] + q[0]) / 2; if (i) c.lineTo(...p); else c.moveTo(...p); c.bezierCurveTo(m, p[1], m, q[1], stop, q[1]); }); c.stroke();
     const tip = end[0] - way * 5; c.beginPath(); c.moveTo(tip, end[1]); c.lineTo(tip - way * 25, end[1] - 11); c.lineTo(tip - way * 25, end[1] + 11); c.fill();
   }
   for (const n of nodes) {
-    const b = box[n.id], who = (live(n.id) || []).map(i => people[i]).filter(Boolean), [fill, line] = KIND[n.kind] || KIND.container, can = n.kind === 'database';
+    const b = box[n.id], who = (live(n.id) || []).map(i => people[i]).filter(Boolean), [fill, line] = is('dungeon') ? [on().card, on().ink] : KIND[n.kind] || KIND.container, can = n.kind === 'database';
     c.save(); if (who.length) { c.shadowColor = AMBER; c.shadowBlur = 46; } c.fillStyle = fill; outline(c, b, n.kind); c.fill(); c.restore();
     c.lineWidth = who.length ? 8 : 4; c.strokeStyle = who.length ? '#d9940b' : line; if (n.kind === 'external') c.setLineDash([16, 10]); outline(c, b, n.kind); c.stroke(); c.setLineDash([]);
-    if (can) { c.fillStyle = '#c3e5d0'; c.beginPath(); c.ellipse(b.x + bw / 2, b.y + lid(bh), bw / 2, lid(bh), 0, 0, Math.PI * 2); c.fill(); c.stroke(); }
+    if (can) { c.fillStyle = on().lid; c.beginPath(); c.ellipse(b.x + bw / 2, b.y + lid(bh), bw / 2, lid(bh), 0, 0, Math.PI * 2); c.fill(); c.stroke(); }
     const cx = b.x + bw / 2, inner = bw - 36, k = Math.min(1, bh / (can ? 172 : 150)), rows = [];
-    rows.push([n.name, 46 * k, FONT.hand, INK]); if (n.tech && bh > 96) rows.push([`[${n.tech}]`, 26 * k, FONT.mono, line]);
-    set(c, 27 * k, FONT.text); if (n.desc && bh > 80) for (const l of wrap(c, n.desc, inner, bh > 140 && !can ? 2 : 1)) rows.push([l, 27 * k, FONT.text, SOFT]);
+    rows.push([n.name, 46 * k, FONT.hand, on().ink]); if (n.tech && bh > 96) rows.push([`[${n.tech}]`, 26 * k, FONT.mono, line]);
+    set(c, 27 * k, FONT.text, on().ink); if (n.desc && bh > 80) for (const l of wrap(c, n.desc, inner, bh > 140 && !can ? 2 : 1)) rows.push([l, 27 * k, FONT.text, on().soft]);
     let y = b.y + (bh - rows.reduce((s, r) => s + r[1] * 1.22, 0)) / 2 + (can ? lid(bh) * 0.75 : 0);
     for (const [t, size, font, color] of rows) { set(c, size, font, color); c.textAlign = 'center'; y += size * 1.22; c.fillText(fit(c, t, inner), cx, y - size * 0.24); }
     who.slice(0, 4).forEach((p, i) => drawFace(c, b.x + bw - 26 - i * 48, b.y - 6, 27, p, 'working'));
@@ -323,11 +341,11 @@ export function drawC4(c, W, H, f, level) {
   // labels go in the line's lane if it has one, on a sloping line, or just above a level one, and never on top of each other
   const taken = [];
   for (const { link, hops, lanes } of lines) {
-    if (!link.label) continue; set(c, 27, FONT.text, INK);
+    if (!link.label) continue; set(c, 27, FONT.text, on().ink);
     const text = wrap(c, link.label, Math.max(100, lanes.length ? bw - 50 : gapX - 64), 2), w = Math.max(...text.map(l => c.measureText(l).width)) + 14, h = text.length * 32 + 6, hop = hops[0], rise = Math.abs(hop.q[1] - hop.p[1]), [mx, my] = along(hop, 0.5);
     const spots = lanes.length ? [[lanes[0].x + bw / 2, lanes[0].y + lanes[0].h / 2]] : rise < h + 14 ? [-1, 1].map(s => [mx - 8, my + s * (h / 2 + 7 + rise * 0.42)]) : [0.5, 0.57, 0.43, 0.63, 0.37].map(t => along(hop, t));
     const free = ([x, y]) => !taken.some(o => Math.abs(o.x - x) * 2 < o.w + w && Math.abs(o.y - y) * 2 < o.h + h), [x, y] = spots.find(free) || spots[0]; taken.push({ x, y, w, h });
-    c.fillStyle = 'rgba(252,254,254,.95)'; round(c, x - w / 2, y - h / 2, w, h, 8); c.fill(); c.fillStyle = INK; c.textAlign = 'center'; text.forEach((l, i) => c.fillText(l, x, y - h / 2 + 27 + i * 32));
+    c.fillStyle = on().label; round(c, x - w / 2, y - h / 2, w, h, 8); c.fill(); c.fillStyle = on().ink; c.textAlign = 'center'; text.forEach((l, i) => c.fillText(l, x, y - h / 2 + 27 + i * 32));
   }
 }
 
@@ -353,7 +371,7 @@ export function drawWords(c, W, H, p, talk) {
 export function drawUsage(c, W, H, usage) {
   const R = W / 2, five = usage?.five_hour, late = five?.resets && five.resets < Date.now(), known = five && !late, n = known ? Math.round(five.used) : 0, color = n >= 90 ? RED : n >= 70 ? '#d9940b' : GREEN;
   const at = (a, r) => [R + Math.sin(a) * r, R - Math.cos(a) * r], text = (s, size, y, font = FONT.text, ink = SOFT, weight = '') => { set(c, size, font, ink, weight); c.textAlign = 'center'; c.fillText(s, R, y); };
-  c.fillStyle = PAPER; c.fillRect(0, 0, W, H);
+  c.fillStyle = paper(); c.fillRect(0, 0, W, H);
   for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, big = i % 5 === 0; c.strokeStyle = big ? INK : '#a9b9bc'; c.lineWidth = big ? 9 : 4; c.beginPath(); c.moveTo(...at(a, R - 20)); c.lineTo(...at(a, R - (big ? 50 : 36))); c.stroke(); }
   const r = R - 92; c.lineWidth = 42; c.strokeStyle = '#e1e9e9'; c.beginPath(); c.arc(R, R, r, 0, Math.PI * 2); c.stroke();
   if (n) { c.strokeStyle = color; c.lineCap = n < 100 ? 'round' : 'butt'; c.beginPath(); c.arc(R, R, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n / 100); c.stroke(); c.lineCap = 'butt'; }
@@ -376,7 +394,18 @@ export function drawSign(c, W, H, f) {
   set(c, 62, FONT.text, '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
 }
 
+/** Weathered wood, the same each time for the same `seed`. */
+function oldWood(c, W, H, seed) {
+  let s = seed * 7717 + 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = `hsl(${28 + rnd() * 5} 42% ${25 + rnd() * 5}%)`; c.fillRect(0, 0, W, H); c.lineCap = 'round';
+  for (let i = 0; i < 46; i++) { const y = rnd() * H, x = rnd() * W * 0.6 - W * 0.1, l = W * (0.3 + rnd() * 0.8); c.strokeStyle = rnd() > 0.35 ? `rgba(22,10,2,${0.12 + rnd() * 0.25})` : `rgba(255,205,140,${0.04 + rnd() * 0.08})`; c.lineWidth = 1 + rnd() * 3.5; c.beginPath(); c.moveTo(x, y); c.bezierCurveTo(x + l * 0.3, y + rnd() * 16 - 8, x + l * 0.6, y + rnd() * 16 - 8, x + l, y + rnd() * 8 - 4); c.stroke(); }
+  for (const end of [0, 1]) for (let i = 0; i < 2; i++) { const y = H * (0.15 + rnd() * 0.7), l = 50 + rnd() * 110, x = end ? W : 0, way = end ? -1 : 1; c.fillStyle = 'rgba(14,6,1,.8)'; c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x + way * l * 0.5, y + rnd() * 6 - 3); c.lineTo(x + way * l, y + rnd() * 10 - 5); c.lineTo(x + way * l * 0.5, y + 5); c.lineTo(x, y + 5); c.fill(); } // splits running in from the ends
+  for (const x of [0.07, 0.93]) { c.fillStyle = '#15110f'; c.beginPath(); c.arc(W * x, 24, 8, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.25)'; c.beginPath(); c.arc(W * x - 2, 21, 2.5, 0, 7); c.fill(); } // nails
+}
+
 export function drawDept(c, W, H, d, n) {
-  c.fillStyle = tint(d.color, 0.28); c.fillRect(0, 0, W, H); set(c, 92, FONT.hand); c.fillText(d.name, 40, 102);
-  if (n) { const t = `${n} here`; set(c, 50, FONT.text, INK, 700); c.textAlign = 'right'; c.fillText(t, W - 40, 96); }
+  const wood = is('dungeon'), ink = wood ? '#f7ebcd' : INK, side = wood ? 84 : 40; if (wood) oldWood(c, W, H, d.name.length + d.name.charCodeAt(0)); else { c.fillStyle = tint(d.color, 0.28); c.fillRect(0, 0, W, H); } set(c, wood ? 86 : 92, FONT.hand, ink);
+  if (wood) { const w = c.measureText(d.name).width; c.strokeStyle = d.color; c.lineWidth = 8; c.beginPath(); c.moveTo(side, 121); c.bezierCurveTo(side + w * 0.3, 115, side + w * 0.6, 125, side + w + 14, 118); c.stroke(); } // a lick of the department's paint
+  c.fillText(d.name, side, wood ? 98 : 102);
+  if (n) { const t = `${n} here`; set(c, 50, FONT.text, ink, 700); c.textAlign = 'right'; c.fillText(t, W - side, wood ? 92 : 96); }
 }
