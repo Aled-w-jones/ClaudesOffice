@@ -1,0 +1,13 @@
+{
+  "name": "claudes-office",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Watch your Claude Code sessions at work in a 3D office.",
+  "engines": { "node": ">=18.17" },
+  "scripts": {
+    "start": "node office.mjs",
+    "demo": "node office.mjs demo",
+    "test": "node --test"
+  }
+}
