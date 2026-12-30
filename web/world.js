@@ -2,9 +2,11 @@
 import * as THREE from './vendor/three.min.js';
 import { DEPTS, FONT, INK, PAPER, drawDept, tint } from './draw.js';
 import { dance, dangle, flame, furnish, plank, stone, tiled, timber } from './dungeon.js';
+import { blockwork, brushed, concrete, cutPlate, fitOut, treadplate } from './fabshop.js';
+import { BOARDS, ROOM } from './room.js';
 import { is, theme, upNext } from './theme.js';
 
-export const ROOM = { w: 46, d: 36, h: 6.6 };
+export { BOARDS, ROOM };
 const X = ROOM.w / 2, Z = ROOM.d / 2;
 const ROWS = [-2.4, 4.0, 10.4], SIDE = 9.6, SEAT_X = [-5.25, -1.75, 1.75, 5.25];
 const PLACE = { planning: [-1, 0], engineering: [1, 0], research: [-1, 1], testing: [1, 1], design: [-1, 2], operations: [1, 2] };
@@ -19,16 +21,6 @@ export function deskAt(desk, main) {
   if (p) return { x: p[0] * SIDE + SEAT_X[desk.seat % 4], y: 0, z: ROWS[p[1]] };
   const i = desk?.seat || 0, side = i % 2 ? 1 : -1; return { x: side * (4.4 + 3.3 * (Math.floor(i / 2) % 5)), y: 0, z: 15 - 2.4 * Math.floor(i / 10), stand: true };
 }
-
-export const BOARDS = {
-  kanban: { w: 15.3, h: 5.1, px: [2700, 900], at: [-14.35, 3.5, -Z + 0.09], turn: 0, name: 'Kanban' },
-  team: { w: 15.3, h: 5.1, px: [2700, 900], at: [14.35, 3.5, -Z + 0.09], turn: 0, name: 'Who does what' },
-  shots: { w: 11.6, h: 5.1, px: [2320, 1020], at: [0, 3.5, -Z + 0.09], turn: 0, name: 'Screenshots', behindClaude: true },
-  context: { w: 11, h: 5.19, px: [2120, 1000], at: [-X + 0.09, 3.5, 11.6], turn: Math.PI / 2, name: 'C4: context' },
-  containers: { w: 11, h: 5.19, px: [2120, 1000], at: [-X + 0.09, 3.5, 0], turn: Math.PI / 2, name: 'C4: containers' },
-  components: { w: 11, h: 5.19, px: [2120, 1000], at: [-X + 0.09, 3.5, -11.6], turn: Math.PI / 2, name: 'C4: components' },
-  messages: { w: 11, h: 5.19, px: [2120, 1000], at: [X - 0.09, 3.5, -11.6], turn: -Math.PI / 2, name: 'Messages' },
-};
 
 const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...more });
 
@@ -76,21 +68,22 @@ function copies(scene, geometry, material, spots, shadow = true) {
 }
 
 export function buildWorld(scene) {
+  const fab = is('fab'), steelTop = fab && mat('#ffffff', { map: brushed(72), metalness: 0.3, roughness: 0.4 }), iron = fab && mat('#343b41', { metalness: 0.35, roughness: 0.5 });
   const dungeon = is('dungeon'), old = dungeon && mat('#ffffff', { map: timber(27) }), dark = dungeon && mat('#ffffff', { map: timber(17, 9) }), rusty = dungeon && mat('#3d3b45', { metalness: 0.6, roughness: 0.5 });
   const blocks = []; // things you can't walk through: [minX, maxX, minZ, maxZ]
   const add = (geometry, material, x, y, z, { ry = 0, rx = 0, cast = true, receive = true } = {}) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.castShadow = cast; m.receiveShadow = receive; scene.add(m); return m; };
   const box = (w, h, d, r = 0.05) => new THREE.RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
 
   // ---- shell. Walls and ceiling only face inwards, so looking in from above they vanish.
-  add(dungeon ? tiled(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ROOM.w / 7, ROOM.d / 7) : new THREE.PlaneGeometry(ROOM.w, ROOM.d), dungeon ? mat('#ffffff', { map: stone(6, 5, 31), roughness: 0.95 }) : mat('#ffffff', { map: planks(), roughness: 0.7 }), 0, 0, 0, { rx: -Math.PI / 2, cast: false });
+  add(dungeon || fab ? tiled(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ROOM.w / 7, ROOM.d / 7) : new THREE.PlaneGeometry(ROOM.w, ROOM.d), dungeon ? mat('#ffffff', { map: stone(6, 5, 31), roughness: 0.95 }) : fab ? mat('#ffffff', { map: concrete(), roughness: 0.75 }) : mat('#ffffff', { map: planks(), roughness: 0.7 }), 0, 0, 0, { rx: -Math.PI / 2, cast: false });
   add(new THREE.PlaneGeometry(400, 400), mat(dungeon ? '#17131f' : '#8fb3ad', { roughness: 1 }), 0, -0.3, 0, { rx: -Math.PI / 2, cast: false });
-  const wall = dungeon ? mat('#ffffff', { map: stone(8, 4, 36, 23), roughness: 0.95 }) : mat('#2f6a69', { roughness: 0.95 }), trim = mat(dungeon ? '#211d28' : '#16393a');
+  const wall = dungeon ? mat('#ffffff', { map: stone(8, 4, 36, 23), roughness: 0.95 }) : fab ? mat('#ffffff', { map: blockwork(), roughness: 0.9 }) : mat('#2f6a69', { roughness: 0.95 }), trim = mat(dungeon ? '#211d28' : fab ? '#22292e' : '#16393a');
   for (const [w, x, z, ry] of [[ROOM.w, 0, -Z, 0], [ROOM.w, 0, Z, Math.PI], [ROOM.d, -X, 0, Math.PI / 2], [ROOM.d, X, 0, -Math.PI / 2]]) {
-    add(dungeon ? tiled(new THREE.PlaneGeometry(w, ROOM.h), w / 7, 1) : new THREE.PlaneGeometry(w, ROOM.h), wall, x, ROOM.h / 2, z, { ry, cast: false });
+    add(dungeon || fab ? tiled(new THREE.PlaneGeometry(w, ROOM.h), w / 7, 1) : new THREE.PlaneGeometry(w, ROOM.h), wall, x, ROOM.h / 2, z, { ry, cast: false });
     const inX = x ? Math.sign(-x) * 0.04 : 0, inZ = z ? Math.sign(-z) * 0.04 : 0;
     add(new THREE.PlaneGeometry(w, 0.32), trim, x + inX, 0.16, z + inZ, { ry, cast: false });
   }
-  add(new THREE.PlaneGeometry(ROOM.w, ROOM.d), new THREE.MeshBasicMaterial({ color: dungeon ? '#120e14' : '#dfe9e6' }), 0, ROOM.h, 0, { rx: Math.PI / 2, cast: false });
+  add(new THREE.PlaneGeometry(ROOM.w, ROOM.d), new THREE.MeshBasicMaterial({ color: dungeon ? '#120e14' : fab ? '#98a3a9' : '#dfe9e6' }), 0, ROOM.h, 0, { rx: Math.PI / 2, cast: false });
   const overhead = new THREE.Group(); scene.add(overhead); // signs and lamps, tucked away in the view from above
 
   // ---- windows, with sunlight falling on the floor beside them
@@ -109,6 +102,7 @@ export function buildWorld(scene) {
   // ---- the lift everyone arrives by
   const steel = old || mat('#c4d0cf', { metalness: 0.55, roughness: 0.35 });
   add(box(4.6, 4.2, 0.3), mat(dungeon ? '#4d4957' : '#f3f1ea'), 0, 2.1, Z - 0.1); if (dungeon) for (const s of [-1, 1]) { for (const y of [0.75, 1.9, 3.05]) add(new THREE.BoxGeometry(1.8, 0.16, 0.05), rusty, s * 0.95, y, Z - 0.38, { cast: false }); add(new THREE.TorusGeometry(0.15, 0.03, 8, 20), rusty, s * 0.3, 1.6, Z - 0.42, { cast: false }); } for (const s of [-1, 1]) add(box(1.86, 3.6, 0.12, 0.02), steel, s * 0.95, 1.85, Z - 0.3, { cast: false });
+  if (fab) for (let i = 0; i < 17; i++) add(new THREE.CylinderGeometry(0.07, 0.07, 3.76, 8, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2 * 0), steel, 0, 0.16 + i * 0.212, Z - 0.36, { rx: Math.PI, cast: false }); // a roller shutter
   const plate = sheet(512, 128); plate.paint((c, W, H) => { c.fillStyle = dungeon ? '#2a1a0e' : '#16393a'; c.fillRect(0, 0, W, H); c.fillStyle = '#ffe7b0'; c.font = `84px ${FONT.hand}`; c.textAlign = 'center'; c.fillText('Way in', W / 2, 92); });
   add(new THREE.PlaneGeometry(1.72, 0.43), plate.material, 0, 3.94, Z - 0.26, { ry: Math.PI, cast: false });
   // the clock above it tells you how much of your 5-hour limit has gone, rather than the time
@@ -127,12 +121,15 @@ export function buildWorld(scene) {
   const signs = {}, desks = [], links = [];
   for (const [id, d] of Object.entries(DEPTS)) {
     const [side, row] = PLACE[id], cx = side * SIDE, z = ROWS[row];
-    const rug = sheet(1400, 540); rug.paint((c, W, H) => { c.clearRect(0, 0, W, H); c.fillStyle = dungeon ? shade_(d.color, 0.34) : tint(d.color, 0.42); c.beginPath(); c.roundRect(0, 0, W, H, 60); c.fill(); c.strokeStyle = dungeon ? shade_(d.color, 0.75) : tint(d.color, 0.7); c.lineWidth = 9; c.beginPath(); c.roundRect(24, 24, W - 48, H - 48, 42); c.stroke(); c.fillStyle = dungeon ? '#e9dcbf' : INK; c.font = `76px ${FONT.hand}`; c.fillText(d.name, 64, H - 52); });
+    const rug = sheet(1400, 540); rug.paint((c, W, H) => { c.clearRect(0, 0, W, H); if (fab) { c.lineWidth = 34; c.strokeStyle = '#f0b41e'; c.strokeRect(17, 17, W - 34, H - 34); c.strokeStyle = '#23282c'; c.setLineDash([46, 46]); c.lineCap = 'butt'; c.strokeRect(17, 17, W - 34, H - 34); c.setLineDash([]); c.fillStyle = d.color; c.font = `700 84px ${FONT.text}`; c.fillText(d.name.toUpperCase(), 72, H - 66); return; } // a bay marked out on the floor
+      c.fillStyle = dungeon ? shade_(d.color, 0.34) : tint(d.color, 0.42); c.beginPath(); c.roundRect(0, 0, W, H, 60); c.fill(); c.strokeStyle = dungeon ? shade_(d.color, 0.75) : tint(d.color, 0.7); c.lineWidth = 9; c.beginPath(); c.roundRect(24, 24, W - 48, H - 48, 42); c.stroke(); c.fillStyle = dungeon ? '#e9dcbf' : INK; c.font = `76px ${FONT.hand}`; c.fillText(d.name, 64, H - 52); });
     add(new THREE.PlaneGeometry(14, 5.4), mat('#ffffff', { map: rug.map, transparent: true, roughness: 1 }), cx, 0.014, z + 0.15, { rx: -Math.PI / 2, cast: false });
     const s = signs[id] = sheet(1024, 150); s.last = -1; s.dept = d; s.paint((c, W, H) => drawDept(c, W, H, d, 0));
     if (dungeon) { // a crooked plank on two chains
       const n = Object.keys(signs).length, lean = [0.045, -0.032, -0.05, 0.036, 0.028, -0.046][n % 6], p = add(plank(5.5, 0.9, n), [s.material, old], cx, 4.35, z - 2, { ry: lean * 0.6, cast: false }); p.rotation.z = lean; overhead.add(p);
       for (const sx of [-2.2, 2.2]) links.push(...dangle(cx + sx, z - 2, ROOM.h, 4.35 + 0.36 + sx * lean));
+    } else if (fab) { // a plate with the name cut right through it, on two rods
+      const p = cutPlate(5.12, 0.75, s.map); p.position.set(cx, 4.35, z - 2); scene.add(p); overhead.add(p); for (const sx of [-2.2, 2.2]) overhead.add(add(new THREE.CylinderGeometry(0.02, 0.02, ROOM.h - 4.7), trim, cx + sx, (ROOM.h + 4.7) / 2, z - 2, { cast: false }));
     } else {
     const face = new THREE.PlaneGeometry(5.1, 0.75);
     overhead.add(add(face, s.material, cx, 4.35, z - 1.96, { cast: false }), add(face, s.material, cx, 4.35, z - 2.04, { ry: Math.PI, cast: false }));
@@ -141,25 +138,25 @@ export function buildWorld(scene) {
     for (let i = 0; i < 4; i++) { const p = deskAt({ dept: id, seat: i }); desks.push(p); blocks.push([p.x - 1.3, p.x + 1.3, p.z - 1.45, p.z + 0.62]); }
   }
   if (dungeon) overhead.add(copies(scene, new THREE.TorusGeometry(0.075, 0.022, 6, 14).scale(0.72, 1.45, 1), rusty, links, false));
-  const birch = old || mat('#f1e3c8', { roughness: 0.6 }), leg = dark || mat('#31474b'), seat = old || mat('#3a5a5d');
+  const birch = old || steelTop || mat('#f1e3c8', { roughness: 0.6 }), leg = dark || iron || mat('#31474b'), seat = old || iron || mat('#3a5a5d'), stool = fab ? SIT - 1.08 : SIT - 0.6;
   copies(scene, dungeon ? box(2.5, 0.15, 1.2, 0.03) : box(2.5, 0.09, 1.2), birch, desks.map(p => [p.x, dungeon ? 0.69 : 0.72, p.z]));
   if (dungeon) { copies(scene, new THREE.BoxGeometry(2.2, 0.12, 0.12), dark, desks.map(p => [p.x, 0.28, p.z])); copies(scene, new THREE.TorusGeometry(0.1, 0.03, 8, 18), rusty, desks.flatMap(p => [[p.x - 1.31, 0.68, p.z + 0.1], [p.x + 1.31, 0.68, p.z + 0.1]])); } // rings for the chains
   copies(scene, dungeon ? box(0.18, 0.64, 1.0, 0.03) : box(0.09, 0.7, 1.0, 0.03), leg, desks.flatMap(p => [[p.x - 1.1, dungeon ? 0.32 : 0.35, p.z], [p.x + 1.1, dungeon ? 0.32 : 0.35, p.z]]));
-  copies(scene, new THREE.CylinderGeometry(0.34, 0.4, 0.12, 28), seat, desks.map(p => [p.x, SIT - 0.6, p.z - 0.95])); copies(scene, new THREE.CylinderGeometry(0.07, 0.07, SIT - 0.6, 12), leg, desks.map(p => [p.x, (SIT - 0.6) / 2, p.z - 0.95])); copies(scene, new THREE.CylinderGeometry(0.32, 0.36, 0.05, 28), leg, desks.map(p => [p.x, 0.03, p.z - 0.95]));
+  copies(scene, new THREE.CylinderGeometry(0.34, 0.4, 0.12, 28), seat, desks.map(p => [p.x, stool, p.z - 0.95])); copies(scene, new THREE.CylinderGeometry(0.07, 0.07, stool, 12), leg, desks.map(p => [p.x, stool / 2, p.z - 0.95])); copies(scene, new THREE.CylinderGeometry(0.32, 0.36, 0.05, 28), leg, desks.map(p => [p.x, 0.03, p.z - 0.95]));
   copies(scene, new THREE.CylinderGeometry(0.075, 0.065, 0.17, 18), dungeon ? mat('#8d8b94', { metalness: 0.7, roughness: 0.4 }) : mat('#ffffff', { roughness: 0.4 }), desks.map((p, i) => [p.x + (i % 2 ? 1.02 : -1.02), 0.85, p.z - 0.3]));
 
   // ---- Claude's stage and desk
-  add(new THREE.CylinderGeometry(STAGE.r, STAGE.r + 0.12, STAGE.y, 72), dungeon ? mat('#ffffff', { map: stone(4, 5, 24, 31) }) : mat('#1c4445'), STAGE.x, STAGE.y / 2, STAGE.z); add(new THREE.RingGeometry(STAGE.r - 0.42, STAGE.r - 0.26, 72), mat('#f2b632', { roughness: 0.6 }), STAGE.x, STAGE.y + 0.006, STAGE.z, { rx: -Math.PI / 2, cast: false });
+  add(new THREE.CylinderGeometry(STAGE.r, STAGE.r + 0.12, STAGE.y, 72), dungeon ? mat('#ffffff', { map: stone(4, 5, 24, 31) }) : fab ? mat('#ffffff', { map: treadplate(), metalness: 0.3, roughness: 0.45 }) : mat('#1c4445'), STAGE.x, STAGE.y / 2, STAGE.z); add(new THREE.RingGeometry(STAGE.r - 0.42, STAGE.r - 0.26, 72), mat('#f2b632', { roughness: 0.6 }), STAGE.x, STAGE.y + 0.006, STAGE.z, { rx: -Math.PI / 2, cast: false });
   const m = deskAt(null, true);
-  add(box(4.7, 0.13, 1.8), mat('#6b4a32', { roughness: 0.55 }), m.x, m.y + 0.86, m.z); for (const s of [-1, 1]) add(box(0.5, 0.82, 1.5, 0.06), mat('#57391f'), m.x + s * 2, m.y + 0.41, m.z);
+  add(box(4.7, 0.13, 1.8), steelTop || mat('#6b4a32', { roughness: 0.55 }), m.x, m.y + 0.86, m.z); for (const s of [-1, 1]) add(box(0.5, 0.82, 1.5, 0.06), iron || mat('#57391f'), m.x + s * 2, m.y + 0.41, m.z);
   const throne = buildThrone(); throne.group.position.set(m.x, m.y, m.z - 1.9); scene.add(throne.group);
   const plaque = sheet(1100, 150); plaque.paint((c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#f6d27a'); g.addColorStop(1, '#c98f22'); c.fillStyle = g; c.fillRect(0, 0, W, H); c.strokeStyle = '#7a5210'; c.lineWidth = 6; c.strokeRect(12, 12, W - 24, H - 24); c.fillStyle = '#3a2506'; c.font = `96px ${FONT.hand}`; c.textAlign = 'center'; c.fillText('Lord of the Agents', W / 2, 108); });
   add(box(3, 0.45, 0.08, 0.03), mat('#3a2506'), m.x, m.y + 0.6, m.z + 0.8); add(new THREE.PlaneGeometry(2.86, 0.39), plaque.material, m.x, m.y + 0.6, m.z + 0.845, { cast: false });
   blocks.push([m.x - 2.5, m.x + 2.5, m.z - 3.6, m.z + 1.05]);
   const flames = [-1, 1].map(s => { // a brazier each side
     const x = m.x + s * 3.75, z = m.z - 0.5, iron = mat('#2b2f38', { metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }); blocks.push([x - 0.35, x + 0.35, z - 0.35, z + 0.35]);
-    add(new THREE.CylinderGeometry(0.06, 0.09, 1.1, 8), iron, x, m.y + 0.55, z); add(new THREE.CylinderGeometry(0.34, 0.4, 0.08, 8), iron, x, m.y + 0.04, z); add(new THREE.SphereGeometry(0.42, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), iron, x, m.y + 1.5, z);
-    const fire = flame(); fire.position.set(x, m.y + 1.36, z); scene.add(fire); return fire;
+    if (fab) { const drum = mat('#7a4a2c', { roughness: 0.8, side: THREE.DoubleSide }); add(new THREE.CylinderGeometry(0.36, 0.36, 1, 28, 1, true), drum, x, m.y + 0.5, z); for (const y of [0.02, 0.35, 0.68, 0.99]) add(new THREE.TorusGeometry(0.365, 0.02, 8, 32), drum, x, m.y + y, z, { rx: Math.PI / 2 }); add(new THREE.CircleGeometry(0.35, 24), new THREE.MeshBasicMaterial({ color: '#ff7a24' }), x, m.y + 0.78, z, { rx: -Math.PI / 2, cast: false }); } else { add(new THREE.CylinderGeometry(0.06, 0.09, 1.1, 8), iron, x, m.y + 0.55, z); add(new THREE.CylinderGeometry(0.34, 0.4, 0.08, 8), iron, x, m.y + 0.04, z); add(new THREE.SphereGeometry(0.42, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), iron, x, m.y + 1.5, z); } // an oil drum does the same job in the fab shop
+    const fire = flame(); fire.position.set(x, m.y + (fab ? 0.8 : 1.36), z); scene.add(fire); return fire;
   });
 
   // ---- frames for the boards
@@ -173,14 +170,16 @@ export function buildWorld(scene) {
   }
   const sign = sheet(1500, 340, { transparent: true }); 
   // the project's name hangs over the aisle, and is woven into the mat by the lift so it reads from above too
-  add(box(7.6, 0.03, 1.9, 0.01), mat(dungeon ? '#3d1a22' : '#1f4a4b'), 0, 0.016, 14.3, { cast: false }); add(new THREE.PlaneGeometry(7.2, 1.63), sign.material, 0, 0.034, 14.3, { rx: -Math.PI / 2, cast: false, receive: false });
+  add(box(7.6, 0.03, 1.9, 0.01), mat(dungeon ? '#3d1a22' : fab ? '#23292d' : '#1f4a4b'), 0, 0.016, 14.3, { cast: false }); add(new THREE.PlaneGeometry(7.2, 1.63), sign.material, 0, 0.034, 14.3, { rx: -Math.PI / 2, cast: false, receive: false });
+  const cutSign = fab ? sheet(1700, 330, { transparent: true }) : null; // cut out of steel, rather than written on a board
+  if (fab) { const p = cutPlate(8.6, 1.67, cutSign.map, 0.1); p.position.set(0, 5.35, -4.6); scene.add(p); overhead.add(p); } else
   if (dungeon) { const lean = -0.018, back = add(plank(8.9, 1.62, 11, 0.14), [new THREE.MeshBasicMaterial({ map: timber(15, 17) }), old], 0, 5.62, -4.6, { cast: false }), words = add(new THREE.PlaneGeometry(6.6, 1.5), sign.material, 0, 5.6, -4.52, { cast: false, receive: false }); back.rotation.z = words.rotation.z = lean; overhead.add(back, words); } else
   overhead.add(add(box(8.6, 1.72, 0.08), mat('#1f4a4b'), 0, 5.4, -4.6, { cast: false }), add(new THREE.PlaneGeometry(7.5, 1.7), sign.material, 0, 5.36, -4.55, { cast: false, receive: false }));
   if (!dungeon) for (const sx of [-3.6, 3.6]) overhead.add(add(new THREE.CylinderGeometry(0.02, 0.02, 0.5), trim, sx, 6.4, -4.6, { cast: false }));
 
   // ---- plants, sofas and lamps, so it feels lived in. The dungeon has torches, barrels and cages
-  const cellar = dungeon ? furnish(scene, { add, copies, blocks, overhead, wood: old, desks, throne: m }) : null;
-  if (!dungeon) {
+  const cellar = dungeon ? furnish(scene, { add, copies, blocks, overhead, wood: old, desks, throne: m }) : null, shop = fab ? fitOut(scene, { add, copies, blocks, overhead }) : null;
+  if (!dungeon && !fab) {
   const pot = mat('#e9e2d2'), leaf = mat('#3f8f5f', { roughness: 0.9 }), green = [[-X + 1.1, -Z + 1.1], [X - 1.1, -Z + 1.1], [X - 1.1, Z - 1.1], [-X + 1.1, Z - 1.1], [-6.25, -Z + 0.62], [6.25, -Z + 0.62], [X - 1, 1.7], [X - 1, 7.7], [-5.1, 16.9], [5.1, 16.9]];
   copies(scene, new THREE.CylinderGeometry(0.42, 0.32, 0.7, 24), pot, green.map(([x, z]) => [x, 0.35, z]));
   const blade = new THREE.SphereGeometry(0.5, 14, 10); blade.scale(0.32, 1.5, 0.12); blade.translate(0, 0.62, 0);
@@ -193,13 +192,13 @@ export function buildWorld(scene) {
   }
 
   // ---- light
-  if (!dungeon) scene.add(new THREE.HemisphereLight('#f2fbff', '#a98e6b', 1.9));
-  const day = dungeon ? new THREE.DirectionalLight('#c3b4f2', 0.8) : new THREE.DirectionalLight('#fff0d4', 2.3); day.position.set(17, 27, 15); day.target.position.set(0, 0, -1); day.castShadow = true; day.shadow.mapSize.set(2048, 2048); day.shadow.bias = -0.0004; day.shadow.normalBias = 0.03;
+  if (!dungeon) scene.add(fab ? new THREE.HemisphereLight('#f6fbff', '#8d949a', 2) : new THREE.HemisphereLight('#f2fbff', '#a98e6b', 1.9));
+  const day = dungeon ? new THREE.DirectionalLight('#c3b4f2', 0.8) : fab ? new THREE.DirectionalLight('#f4f8ff', 2.1) : new THREE.DirectionalLight('#fff0d4', 2.3); day.position.set(17, 27, 15); day.target.position.set(0, 0, -1); day.castShadow = true; day.shadow.mapSize.set(2048, 2048); day.shadow.bias = -0.0004; day.shadow.normalBias = 0.03;
   Object.assign(day.shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 4, far: 70 }); scene.add(day, day.target);
 
   /** Keeps the fires burning. */
   const flicker = t => { flames.forEach((fire, n) => dance(fire, t, n)); cellar?.flicker(t); throne.ember.color.setRGB(1, 0.36 + Math.sin(t * 1.7) * 0.1, 0.06); };
-  return { boards, signs, sign, usage, blocks, overhead, throne: [throne.group], flicker, button: [knob, plaque_], cages: cellar?.cages || [],
+  return { boards, signs, sign, usage, blocks, overhead, throne: [throne.group], flicker, button: [knob, plaque_], cages: cellar?.cages || [], shop, plate: cutSign,
     /** Pushes the button in, and lets it out again. */
     press() { knob.position.z = Z - 0.15; setTimeout(() => { knob.position.z = Z - 0.21; }, 180); } };
 }
