@@ -105,6 +105,13 @@ To move or delete the folder, first run `claude plugin uninstall office-link@cla
 
 While you hold Ctrl, W closes the browser tab, as it always does. The page asks first, so you won't lose your place by accident.
 
+## Themes
+
+Press the red button to the left of the door to change how the office looks. There are two themes, and your browser remembers which one you chose.
+
+- **Default:** the bright office.
+- **Medieval dungeon:** stone walls and floor, torches on the walls and candles on the tables, chalk on purple slate, and agents in potato sacks chained to wooden tables. When agents finish, they walk to a cage. If they get more work, they go back to their desks.
+
 ## Talking to Claude
 
 Press **T**, or click his speech bubble, and type. If he is working, he sees your message at his next step. If he is resting, it wakes him up.
