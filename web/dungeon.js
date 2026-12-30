@@ -1,6 +1,7 @@
 // The medieval dungeon: its stone, wood, torches and cages. world.js puts these in place of the office's own when that theme is on.
 import * as THREE from './vendor/three.min.js';
-import { BOARDS, ROOM, sheet } from './world.js';
+import { BOARDS, ROOM } from './room.js';
+import { sheet } from './world.js';
 
 const X = ROOM.w / 2, Z = ROOM.d / 2;
 const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...more });
@@ -79,7 +80,7 @@ export function dance(fire, t, n = 0) { fire.children.forEach((f, i) => { const 
 // ---------------------------------------------------------------- cages
 
 /** Is this stretch of the right-hand wall clear of boards? */
-const clear = (z, half) => !Object.values(BOARDS).some(b => b.at[0] > X - 1 && Math.abs(b.at[2] - z) < b.w / 2 + half);
+export const clear = (z, half) => !Object.values(BOARDS).some(b => b.at[0] > X - 1 && Math.abs(b.at[2] - z) < b.w / 2 + half);
 const grid = (xs, zs) => zs.flatMap(z => xs.map(x => [x, z]));
 /**
  * Where agents go when their job is done. One fills the corner by the door that has no boards. The next is further along that wall, or
