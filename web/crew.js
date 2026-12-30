@@ -84,7 +84,7 @@ export class Person {
 
   update(data) {
     const before = this.data; this.data = data; const home = deskAt(data.desk, this.main); const key = `${home.x},${home.z}`;
-    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); this.hat = this.dungeon ? (this.main ? lord() : sack()) : this.main ? (this.body.children.some(c => c === this.face) ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
+    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
     const over = this.dungeon && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
     if (moved) {
       this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
