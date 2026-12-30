@@ -4,7 +4,7 @@ import { Letter, Person, STAGE_TOP } from './crew.js';
 import { chalkDust, drawC4, drawPlate, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
 import { Panel } from './panel.js';
 import { Talk } from './talk.js';
-import { is, turnTo, upNext } from './theme.js';
+import { is, theme, turnTo } from './theme.js';
 import { Walk } from './walk.js';
 import { BOARDS, DOOR, buildWorld } from './world.js';
 
@@ -21,7 +21,7 @@ try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerP
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 400);
 /** Puts up the building in whichever theme is on. */
-function build() { const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : is('fab') ? '#c3ced3' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
+function build() { document.documentElement.dataset.theme = theme().id; const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : is('fab') ? '#c3ced3' : is('gaming') ? '#070a08' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
 let world = build();
 if (renderer) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
 
@@ -63,6 +63,7 @@ const go = {
   talk: () => talk.open(),
   pick: () => { const hit = under(innerWidth / 2, innerHeight / 2); if (hit) open(hit); },
   floor: id => { picked = true; enter(id); },
+  theme: t => changeTheme(t),
   nth: n => { const p = [current?.main, ...(current?.agents || [])][n]; if (p) go.person(p.id); },
   person: id => { const p = people.get(id); if (!p) return; const h = p.home, d = p.main ? 4.15 : 2.2; walk.visit({ x: h.x, z: h.z + d, pitch: p.main ? -0.05 : -0.24 }); aboveLabel(); },
   board: id => { const b = BOARDS[id], d = Math.max(b.h / 2 / half(), b.w / 2 / (half() * camera.aspect * (1 - card()))) * 1.04; const s = beside(d); walk.visit({ x: b.at[0] + Math.sin(b.turn) * d - Math.cos(b.turn) * s, z: b.at[2] + Math.cos(b.turn) * d + Math.sin(b.turn) * s, y: b.behindClaude ? 3.3 : 2.9, yaw: b.turn, pitch: b.behindClaude ? 0.02 : 0.05 }); walk.viewing = id; aboveLabel(); },
@@ -70,7 +71,7 @@ const go = {
 const panel = new Panel(go), at = new THREE.Vector3();
 /** Whether Claude's speech bubble is on screen and close enough to read. */
 const bubbleInView = () => { const w = people.get('main')?.words; if (!w?.visible || !w.parent.visible) return false; w.getWorldPosition(at); if (at.distanceTo(camera.position) > 11) return false; at.project(camera); return at.z < 1 && Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.9; };
-const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'theme' ? changeTheme() : panel.show(hit));
+const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : (hit.type === 'theme' && world.press(), panel.show(hit)));
 walk.shift = () => -beside(34);
 const aboveLabel = () => { document.querySelector('#above').textContent = walk.far ? 'Walk around' : 'See from above'; };
 
@@ -115,15 +116,15 @@ function sync(arriving = true) {
   people.get('main')?.speak(f.talk); talk.update(f); panel.staff(f); panel.fill(f);
 }
 
-/** The button by the door: takes the building down and puts it up again in the next theme, with everyone in it and you still standing there. */
+/** What the menu by the door does: takes the building down and puts it up again in another theme, with everyone in it and you still standing there. */
 let changing = false;
-function changeTheme() {
-  if (changing) return; changing = true; world.press();
-  setTimeout(() => {
+function changeTheme(to) {
+  if (changing || to === theme()) return; changing = true;
+  setTimeout(() => { // once the menu has gone
     for (const p of people.values()) p.dispose(); people.clear(); for (const l of letters.splice(0)) scene.remove(l.o); scene.remove(world.place);
     world.place.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.dispose?.(); });
-    turnTo(upNext()); world = build(); walk.blocks = world.blocks; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
-  }, 160);
+    turnTo(to); world = build(); walk.blocks = world.blocks; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
+  }, 60);
 }
 
 const JOBS = {

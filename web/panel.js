@@ -1,5 +1,6 @@
 // The flat parts: the visitor card in the corner, alerts, and the close-up reader. All text goes in as text, never as HTML.
 import { AMBER, DEPTS, ago, clock, colorOf, drawC4, drawFace, everyone, photographers } from './draw.js';
+import { THEMES, theme } from './theme.js';
 import { BOARDS } from './world.js';
 
 const $ = s => document.querySelector(s);
@@ -12,6 +13,13 @@ function el(spec, props, ...kids) {
 const face = (p, size = 40) => { const c = el('canvas.face', { width: size * 2, height: size * 2, 'aria-hidden': 'true' }); c.style.width = c.style.height = `${size}px`; drawFace(c.getContext('2d'), size, p.id === 'main' ? size * 1.14 : size, size * (p.id === 'main' ? 0.72 : 0.9), p); return c; };
 /** You, for the messages Claude sends you. */
 const you = size => { const c = el('canvas.face', { width: size * 2, height: size * 2, 'aria-hidden': 'true' }), g = c.getContext('2d'), r = size * 0.9; c.style.width = c.style.height = `${size}px`; g.translate(size, size); g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = '#1f5fbf'; g.fill(); g.clip(); g.fillStyle = '#fff'; g.beginPath(); g.arc(0, -r * 0.24, r * 0.33, 0, 7); g.fill(); g.beginPath(); g.ellipse(0, r * 0.84, r * 0.62, r * 0.6, 0, 0, 7); g.fill(); return c; };
+/** A small picture of a theme: its wall, floor, a board, a desk and Claude behind it. */
+function swatch([wall, floor, board, desk, glow]) {
+  const c = el('canvas', { width: 480, height: 240, 'aria-hidden': 'true' }), g = c.getContext('2d'), fill = (color, ...r) => { g.fillStyle = color; g.beginPath(); g.roundRect(...r); g.fill(); };
+  fill(wall, 0, 0, 480, 150, 0); fill(floor, 0, 150, 480, 90, 0); fill(glow, 0, 146, 480, 5, 0); for (const x of [36, 304]) { fill('rgba(0,0,0,.28)', x - 5, 23, 150, 86, 7); fill(board, x, 28, 140, 76, 4); fill(glow, x + 12, 42, 52, 7, 3); for (const y of [60, 76]) fill('rgba(128,140,134,.6)', x + 12, y, y === 60 ? 112 : 84, 5, 2); }
+  g.fillStyle = '#f6f1e4'; g.beginPath(); g.arc(240, 122, 40, 0, 7); g.fill(); g.fillStyle = '#16282d'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(240 + s * 13, 118, 4, 7, 0, 0, 7); g.fill(); }
+  fill('rgba(0,0,0,.25)', 146, 206, 188, 14, 7); fill(desk, 140, 158, 200, 15, 5); for (const x of [152, 316]) fill(desk, x, 170, 12, 42, 2); fill(glow, 140, 173, 200, 4, 2); return c;
+}
 const line = p => (p.status === 'needs-you' ? p.ask?.text || 'Needs you' : p.now?.text || p.label);
 const when = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const took = ms => (ms >= 1000 ? `${ms < 10_000 ? (ms / 1000).toFixed(1) : Math.round(ms / 1000)}s` : '');
@@ -63,13 +71,19 @@ export class Panel {
   /** Redraws the reader, but only when what it shows has changed, and without losing your place. */
   fill(f, now = false) {
     this.f = f; if (!this.open || (!now && this.later('reader', () => this.fill(this.f)))) return; const o = this.open, body = $('#reader .body');
-    if (o.type !== 'keys' && o.type !== 'usage' && !f) return;
+    if (!['keys', 'usage', 'theme'].includes(o.type) && !f) return;
     const p = o.type === 'person' ? everyone(f)[o.id] : null; if (o.type === 'person' && !p) { $('#reader').close(); return; }
     if (o.type === 'letters') this.getMail(f);
-    const key = JSON.stringify(o.type === 'letters' ? [o.to, this.mail?.floor === f.id && this.mail.stamp, [...this.wide]] : o.type === 'person' ? [p, Math.floor(Date.now() / 10_000), f.shots?.length, p.id === 'main' && f.letters] : o.type === 'keys' ? 0 : o.type === 'usage' ? [this.limits, Math.floor(Date.now() / 60_000)] : o.type === 'shot' || o.id === 'shots' ? [o.id, (f.shots || []).map(s => s.id), photographers(f).map(([p]) => p.name)] : [o.id, this.level, f.board, f.c4, f.messages, f.main.label, f.agents.map(a => [a.label, a.now, a.ask])]); if (key === this.last) return; this.last = key;
+    const key = JSON.stringify(o.type === 'letters' ? [o.to, this.mail?.floor === f.id && this.mail.stamp, [...this.wide]] : o.type === 'person' ? [p, Math.floor(Date.now() / 10_000), f.shots?.length, p.id === 'main' && f.letters] : o.type === 'keys' ? 0 : o.type === 'theme' ? theme().id : o.type === 'usage' ? [this.limits, Math.floor(Date.now() / 60_000)] : o.type === 'shot' || o.id === 'shots' ? [o.id, (f.shots || []).map(s => s.id), photographers(f).map(([p]) => p.name)] : [o.id, this.level, f.board, f.c4, f.messages, f.main.label, f.agents.map(a => [a.label, a.now, a.ask])]); if (key === this.last) return; this.last = key;
     const top = body.scrollTop, held = document.activeElement?.closest?.('#reader .body [data-k]')?.dataset.k, opened = new Set([...body.querySelectorAll('details[open]')].map(d => d.dataset.k));
-    const [title, kids] = o.type === 'person' ? this.person(p, f) : o.type === 'keys' ? this.keys() : o.type === 'usage' ? this.usagePage() : o.type === 'letters' ? this.letters(f, o.to) : o.type === 'shot' ? this.shot(f, o.id) : o.id === 'shots' ? this.shots(f) : this[{ kanban: 'kanban', team: 'team', messages: 'messages' }[o.id] || 'c4'](f, o.id);
+    const [title, kids] = o.type === 'person' ? this.person(p, f) : o.type === 'keys' ? this.keys() : o.type === 'theme' ? this.themes() : o.type === 'usage' ? this.usagePage() : o.type === 'letters' ? this.letters(f, o.to) : o.type === 'shot' ? this.shot(f, o.id) : o.id === 'shots' ? this.shots(f) : this[{ kanban: 'kanban', team: 'team', messages: 'messages' }[o.id] || 'c4'](f, o.id);
     $('#reader h2').replaceChildren(...[].concat(title)); body.replaceChildren(...kids.flat().filter(Boolean)); for (const d of body.querySelectorAll('details')) if (opened.has(d.dataset.k)) d.open = true; body.scrollTop = top; if (held) body.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus({ preventScroll: true }); $('#reader').classList.toggle('steady', o.type === 'shot');
+  }
+
+  /** The menu on the button by the door. A new theme turns up here by itself once it is in the list in theme.js. */
+  themes() {
+    const pick = t => { $('#reader').close(); this.go.theme(t); };
+    return ['Choose a theme', [el('div.themes', null, THEMES.map(t => { const on = t === theme(); return el('button.theme', { type: 'button', 'data-k': t.id, 'aria-pressed': String(on), autofocus: on, onclick: () => pick(t) }, swatch(t.look), el('b', null, t.name, on && el('i', null, 'On now')), el('small', null, t.about)); }))]];
   }
 
   /** Your limits have changed. */

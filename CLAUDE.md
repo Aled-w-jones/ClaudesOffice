@@ -33,11 +33,12 @@ This only works for sessions on the user's own computer. If you are running in t
 | `server/letters.mjs` | Reads what Claude told you, itself and its agents from the session's transcript |
 | `server/demo.mjs` | The pretend session |
 | `web/world.js` | The building, desks and board positions |
-| `web/theme.js` | The list of themes and which one is on. The button by the door goes to the next. Everything that looks different asks `is('dungeon')` or `is('fab')` |
+| `web/theme.js` | The list of themes and which one is on. The button by the door opens a menu made from this list. Everything that looks different asks `is('dungeon')`, `is('fab')` or `is('gaming')` |
 | `web/dungeon.js` | The medieval dungeon's stone, torches, candles, barrels and cages, and where finished agents stand in them |
 | `web/costumes.js` | The dungeon's potato sacks and chains, and Claude's robe, beard and crown of fire |
 | `web/fabshop.js` | The fab shop's benches, machines, motorcycle parts and roof lights, and where finished agents stand to work |
 | `web/overalls.js` | The fab shop's boiler suits, goggles and welding mask, and how each metalworking job moves |
+| `web/gaming.js` | The gaming den's floor, walls, lights, PCs, chairs, arcade machines and headsets. Its dark menus are at the end of `web/style.css`, under `[data-theme="gaming"]` |
 | `web/room.js` | How big the room is and where the boards hang |
 | `web/crew.js` | The balls, their papers and the letters |
 | `web/pastimes.js` | What people do when they aren't working: begging for tokens, phones, face masks, cold drinks |

@@ -107,11 +107,12 @@ While you hold Ctrl, W closes the browser tab, as it always does. The page asks 
 
 ## Themes
 
-Press the red button to the left of the door to change how the office looks. There are three themes, and your browser remembers which one you chose.
+Press the button to the left of the door to open the theme menu, then pick how the office looks. Your browser remembers which one you chose.
 
 - **Default:** the bright office.
 - **Medieval dungeon:** stone walls and floor, torches on the walls and candles on the tables, chalk on purple slate, and agents in potato sacks chained to wooden tables. When agents finish, they walk to a cage. If they get more work, they go back to their desks.
 - **Fab shop:** steel tables, signs with the letters cut right through the metal, and long tube lights along the roof. Claude has a boiler suit and a welding mask flipped up, and the agents have boiler suits and welding goggles. When agents finish, they go and do some metalwork: welding a motorcycle frame, wheeling a panel, hammering a petrol tank or working on an engine.
+- **Gaming den:** dark mode, in matt black with soft green light. PCs under the desks, headsets for everyone (Claude's has ears), dark boards and screens, and dark menus to match.
 
 ## Talking to Claude
 
