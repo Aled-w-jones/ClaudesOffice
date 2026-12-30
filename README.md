@@ -2,51 +2,158 @@
 
 Walk round a 3D office and see what every Claude Code session on your computer is doing right now.
 
-- **Claude** sits on the stage, with your request and its current step on a big sheet of paper.
-- **Agents** arrive when Claude starts them, sit in a department that suits their job, and show their own work on their own paper.
-- **The walls** hold a Kanban, three C4 whiteboards, a staff board and the messages between Claude and its agents.
+- **Claude** sits on his throne, with your request and its current step on a big sheet of paper. The **Agent messages** button on it shows everything Claude has told you, itself and each agent. His **speech bubble** is for talking to him without leaving the office.
+- **Agents** arrive when Claude starts them, sit in a department that suits their job, and show their own work on their own paper. When they finish, they relax. If you run out of tokens, they beg for more.
+- **The walls** hold a Kanban, three C4 whiteboards, a staff board, the messages between Claude and its agents, and the screenshots they take.
+- **The clock above the door** shows how much of your 5-hour limit has gone. It needs [the mod](#4-switch-on-the-mod).
 - **Each session** gets its own floor.
 
-You need [Node.js](https://nodejs.org) 18.17 or newer and Claude Code. There is nothing else to install.
+# Setting it up for the first time
 
-## Look round first
+It takes a few minutes, and you only do it once on each computer.
+
+## 1. Check what you need
+
+- **[Node.js](https://nodejs.org) 18.17 or newer.** Check with `node --version`.
+- **Claude Code 2.1.287 or newer**, signed in. Check with `claude --version`, and update with `claude update`. If you only use Claude Code inside VS Code, install the `claude` command as well, because the setup uses it.
+
+There is nothing else to install.
+
+## 2. Put the folder somewhere permanent
+
+Clone or unzip this project into a folder you will keep, such as `Documents` or `C:\Code`. Your sessions run the office from there, so don't leave it in Downloads or a temporary folder.
+
+## 3. Hook in
+
+Open a terminal **on your own computer**, go to the folder and run the setup. Use your own path in the first line:
 
 ```
-node office.mjs demo
-```
-
-This opens http://localhost:4777 with a pretend session at work. It uses no tokens.
-
-## Hook your sessions in
-
-Give this folder to any Claude Code session and say **"hook into this"**, or run it yourself:
-
-```
+cd path/to/ClaudesOffice
 node office.mjs hook-in
 ```
 
-You only do this once. Every session on this computer then shows up by itself, and the office opens when one starts. To undo it, run `node office.mjs unhook`.
+You should see three lines, and then the office opens in your browser at **http://localhost:4777**:
+
+```
+✓ Found the office plugin
+✓ Hooked in: every session on this computer now shows up in the office
+The office is open: http://localhost:4777
+```
+
+A chat that runs in the cloud can't do this step for you, even in the desktop app.
+
+## 4. Switch on the mod
+
+This is optional but recommended. It makes the usage clock work, and passes on what you type in the speech bubble as your own words. In the same terminal, run:
+
+```
+claude plugin install office-link@claudes-office
+```
+
+## 5. See it work
+
+1. Start a new Claude Code session in any project. If one was already open, type `/reload-plugins` in it once.
+2. Send it a message. A floor with your project's name appears in the office.
+3. The clock above the door fills in after Claude's first answer, if you have the mod and a Claude subscription.
+
+In a project it hasn't seen before, Claude also draws [a quick map](#the-first-c4-map) for the whiteboards. That happens once per project and costs roughly 5k tokens.
+
+Just want a look first? `node office.mjs demo` shows a pretend session and uses no tokens.
+
+## If something isn't right
+
+| | |
+| --- | --- |
+| The page doesn't load | Run `node office.mjs` in the office's folder |
+| A session doesn't show up | Type `/reload-plugins` in it, then send a message. Cloud sessions never show up |
+| The clock says "No reading yet" | Switch on the mod (step 4), type `/reload-plugins`, and wait for Claude's next answer |
+| `Plugin "office-link" not found` | Run `claude plugin marketplace update claudes-office`, then try again |
+| Another program is using port 4777 | See the last point under [Good to know](#good-to-know) |
+
+# Using it
+
+The office starts by itself whenever a Claude Code session starts, so just go to **http://localhost:4777**.
+
+## Other commands
+
+Run these in the office's folder.
+
+| | |
+| --- | --- |
+| `node office.mjs` | Open the office |
+| `node office.mjs demo` | Watch a pretend session at work. Uses no tokens |
+| `node office.mjs stop` | Close the office |
+| `node office.mjs unhook` | Stop your sessions showing up |
+
+To move or delete the folder, first run `claude plugin uninstall office-link@claudes-office` (if you use the mod) and `node office.mjs unhook`. After a move, do steps 3 and 4 again from the new place.
 
 ## Getting around
 
 | | |
 | --- | --- |
+| Click the office | Look around with the mouse. Esc lets go of it |
 | W A S D | Walk (hold Shift to run) |
-| Drag | Look around |
-| Click | Read a paper or a board close up |
+| Space | Jump. Hold it to keep hopping, and swing the mouse with A or D held to build up speed |
+| Click | Open what the dot is on. The mouse is yours until you close it |
+| Hold Ctrl | Get the mouse back to use the menu on the left |
+| T | Say something to Claude |
 | 1 to 9 | Go to Claude (1) or an agent |
 | V | See the whole floor from above |
-| M | Look with the mouse, without holding the button |
+| M | Switch between looking with the mouse and dragging |
+
+While you hold Ctrl, W closes the browser tab, as it always does. The page asks first, so you won't lose your place by accident.
+
+## Talking to Claude
+
+Press **T**, or click his speech bubble, and type. If he is working, he sees your message at his next step. If he is resting, it wakes him up.
+
+To show him a screenshot, paste it into the box with **Ctrl+V**, drop it anywhere on the page, or click **Add screenshot**. You can send up to 6 at a time, with or without words.
+
+- A session that was already open when you installed or updated the office needs `/reload-plugins` typed into it once before a message can wake it.
+- Claude Code labels these messages as an automated note rather than as you, so he may check with you before doing anything big. [The mod](#4-switch-on-the-mod) fixes that.
+- You still answer permission questions in Claude Code itself.
+- Screenshots you add are kept in `.claudes-office` in your home folder, and Claude is told where to open them. Depending on your permission mode, Claude Code may ask you before he does.
+
+## The mod
+
+`mods/office-link` is a small Claude Code [mod](https://code.claude.com/docs/en/plugins/mods/overview). It does two things the office's hooks can't:
+
+- **Speech bubble:** passes on what you type as your own words.
+- **Usage clock:** reads your 5-hour and weekly limits. Without it the clock has no reading, except that it jumps to 100% when you run into your limit.
+
+It is a separate plugin, so it is only on if you did [step 4](#4-switch-on-the-mod). To switch it off, run `claude plugin uninstall office-link@claudes-office`. It needs Claude Code 2.1.287 or later, and the `claude` command and the VS Code extension are updated separately.
+
+What was tested, with Claude Code 2.1.358 on Windows:
+
+| | |
+| --- | --- |
+| Messages while Claude is resting or working | Arrive once, as your own words |
+| After Esc | The message waits until you next type in Claude Code, then arrives once |
+| Clock | Within a point of `/usage`, with the same reset times. It is read every minute |
+| Office closed and reopened | No errors, and the mod reconnects by itself |
+| `claude -p` | Left alone, and ends as fast as usual |
+| VS Code | Works when its way of joining a session is imitated. Not tried in a real window, nor in the desktop app |
+
+How the two ends talk: the mod asks `GET /listen/<session id>?as=mod`, which answers with a message or with 204 after 25 seconds. It says what became of it with `POST /listen/<session id>` (`{ note, ok, why }`), and sends limits with `POST /usage`. While the mod is there, messages go through it alone. If it ever lets one drop, the office goes back to the hooks. The office's end is "the speech bubble" and "your limits" in `server/state.mjs`, with tests in `test/`.
+
+Worth adding if the user likes it: a one-time code, because another program on this computer could pretend to be the office page and post a message; the weekly limit on the clock; talking to one agent rather than to Claude.
 
 ## Make it yours
 
 - **Claude's logo:** save it as `web/logo.png` (or `.svg`) and refresh. It wraps onto the main ball in place of the face and crown.
-- **C4 whiteboards:** ask Claude to "draw the C4". Until then they show a rough sketch of your folders. Boxes light up while someone works in them.
+- **C4 whiteboards:** see below. Boxes light up while someone works in them.
 - **Kanban, To do column:** run `node office.mjs tasks on` to have Claude keep a task list. Newer models have this off, and it uses some extra tokens. `tasks off` undoes it.
+
+## The first C4 map
+
+Hooking in includes a quick C4 map. The first session in a project that has none is asked to draw one, and is held back once from finishing until it has. It costs roughly 5k tokens, once per project.
+
+The map is saved as `.office/c4.json` in that project. Claude and every agent it starts are given it, so they know their way round. Ask Claude to "draw the C4" for a fuller one, or tell it to skip the map if you don't want one. Scripts that use `claude -p` are never asked.
 
 ## Good to know
 
+- Screenshots appear when Claude or an agent takes one, or opens one to check its work. The office keeps copies in `.claudes-office` in your home folder and deletes them once the session has left the office.
 - Everything stays on your computer. The office only accepts visitors from the same machine, and it hides things that look like passwords or keys.
-- Reporting uses no model tokens. The plugin adds a short note, under 200 tokens, to the start of each session.
-- Cloud sessions (claude.ai/code) can't reach your computer, so they don't appear.
-- If port 4777 is taken, replace it everywhere in `hooks/hooks.json`.
+- Reporting uses no model tokens. The plugin adds a short note and the project's map, a few hundred tokens, to the start of each session, and gives the map to each agent.
+- Cloud sessions can't reach your computer, so they don't appear. That means claude.ai/code, and chats in the Claude app that run on Anthropic's servers.
+- If port 4777 is taken, replace it everywhere in `hooks/hooks.json`, and in `mods/office-link/hooks/register.js` if you use the mod.

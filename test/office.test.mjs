@@ -4,9 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { checkC4, liveBoxes, loadC4, sketchC4 } from '../server/c4.mjs';
-import { clean, department, describe, doing, shortPath } from '../server/describe.mjs';
+import { checkC4, isProject, liveBoxes, loadC4, mapText, sketchC4 } from '../server/c4.mjs';
+import { picture } from '../server/demo.mjs';
+import { clean, department, describe, doing, nextTime, outOfTokens, plain, shortPath, yourWords } from '../server/describe.mjs';
+import { Letters } from '../server/letters.mjs';
+import { findImages, imageType } from '../server/shots.mjs';
 import { Office, modelName } from '../server/state.mjs';
+import { along, layOut } from '../web/layout.js';
 
 const ROOT = 'C:\\Code\\shop';
 const start = () => { const office = new Office(); const send = (hook_event_name, more = {}) => office.handle({ session_id: 's1', cwd: ROOT, hook_event_name, ...more }); return { office, send, see: () => office.view('s1') }; };
@@ -71,4 +75,168 @@ test('C4: sketches a new project, reads Claude\'s file, and explains mistakes', 
   fs.mkdirSync(path.join(dir, '.office')); fs.writeFileSync(path.join(dir, '.office', 'c4.json'), JSON.stringify(good)); assert.equal(loadC4(dir).source, 'claude');
   assert.deepEqual(liveBoxes(good, [{ id: 'main', file: 'web/app.tsx' }]), { 'containers:web': ['main'] });
   assert.match(checkC4({ ...good, containers: { nodes: [], links: [{ from: 'x', to: 'y' }] } }).join(), /points to "x"/); fs.rmSync(dir, { recursive: true });
+});
+
+const project = (files = ['package.json', 'src/a.ts', 'src/b.ts', 'src/c.ts']) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')); for (const f of files) { fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), 'x'); } return dir; };
+const MAP = { name: 'Shop', context: { nodes: [{ id: 'pay', kind: 'external', name: 'Card payments' }] }, containers: { nodes: [{ id: 'web', name: 'Web shop', tech: 'React', paths: ['web'] }, { id: 'api', name: 'API', paths: ['api'] }], links: [{ from: 'web', to: 'api', label: 'JSON' }] } };
+
+test('hooking in asks for a first C4 map: once at the start, and once more before finishing', () => {
+  const dir = project(); const office = new Office(); const send = (n, more = {}) => office.handle({ session_id: 's', cwd: dir, hook_event_name: n, ...more }); const told = r => r?.hookSpecificOutput?.additionalContext || '';
+  assert.match(told(send('SessionStart', { entrypoint: 'cli' })), /hooking in includes a quick first one.*src \(TypeScript, 3 files\)/s);
+  assert.equal(send('UserPromptSubmit', { prompt: 'Fix it' }), null, 'told once, not at every prompt');
+  const held = send('Stop', { last_assistant_message: 'Fixed.', background_tasks: [] }); assert.equal(held.decision, 'block'); assert.equal(office.view('s').main.status, 'thinking'); assert.equal(office.view('s').board.done.length, 0);
+  assert.equal(send('Stop', { stop_hook_active: true, background_tasks: [] }), null, 'never held twice'); assert.equal(office.view('s').board.done.length, 1);
+  fs.mkdirSync(path.join(dir, '.office')); fs.writeFileSync(path.join(dir, '.office', 'c4.json'), JSON.stringify(MAP)); send('PostToolUse', { tool_name: 'Write', tool_use_id: 'w', tool_input: { file_path: path.join(dir, '.office', 'c4.json') } });
+  send('PreToolUse', { tool_name: 'Agent', tool_use_id: 'c', tool_input: { description: 'Check the API', prompt: 'x', subagent_type: 'Explore' } });
+  assert.match(told(send('SubagentStart', { agent_id: 'a', agent_type: 'Explore' })), /API in api.*Web shop -> API \(JSON\).*Card payments/s, 'agents are handed the map'); fs.rmSync(dir, { recursive: true });
+});
+
+test('scripts, plan mode, small folders and mapped projects are left alone', () => {
+  const dir = project(); const run = (more, stop = {}) => { const o = new Office(); o.handle({ session_id: 's', cwd: dir, hook_event_name: 'SessionStart', ...more }); o.handle({ session_id: 's', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'Hi' }); return o.handle({ session_id: 's', cwd: dir, hook_event_name: 'Stop', background_tasks: [], ...stop }); };
+  assert.equal(run({ entrypoint: 'sdk-cli' }), null); assert.equal(run({ entrypoint: 'cli' }, { permission_mode: 'plan' }), null); assert.equal(run({ entrypoint: 'cli' }).decision, 'block');
+  assert.equal(isProject(project(['notes.md'])), false); assert.equal(isProject(project(['a/package.json', 'a/x.ts', 'b/y.ts', 'c/z.ts'])), false, 'a folder of projects is not a project'); assert.equal(isProject(os.homedir()), false);
+  assert.ok(mapText(MAP).length < 400); fs.rmSync(dir, { recursive: true });
+});
+
+test('screenshots: keeps new pictures, once each, under whoever made them', async () => {
+  const dir = project(), shotsDir = path.join(dir, 'kept'), office = new Office({ shotsDir }); const say = (n, more) => office.handle({ session_id: 's', cwd: dir, hook_event_name: n, ...more }); const settle = () => new Promise(r => setTimeout(r, 80)); const names = () => office.view('s').shots.map(x => `${x.who}:${x.name}`);
+  const box = c => [[2, 2, 10, 10, c]]; const old = picture(path.join(dir, 'logo.png'), 20, 20, box('aa0000')); fs.utimesSync(old, 1e9, 1e9);
+  say('PostToolUse', { tool_name: 'Read', tool_use_id: '1', tool_input: { file_path: old }, tool_response: { type: 'image', file: { base64: fs.readFileSync(old).toString('base64') } } }); await settle(); assert.deepEqual(names(), [], 'an old logo is not a screenshot');
+  say('PreToolUse', { tool_name: 'Bash', tool_use_id: '2', tool_input: { command: 'node shoot.mjs' } }); picture(path.join(dir, 'out', 'home page.png'), 30, 20, box('00aa00')); say('PostToolUse', { tool_name: 'Bash', tool_use_id: '2', tool_input: { command: 'node shoot.mjs' }, tool_response: { stdout: 'saved "out/home page.png" and out/missing.png' } }); await settle(); assert.deepEqual(names(), ['main:home page.png']);
+  say('PostToolUse', { tool_name: 'Read', tool_use_id: '3', agent_id: 'a', agent_type: 'Explore', tool_input: { file_path: path.join(dir, 'out', 'home page.png') } }); await settle(); assert.equal(names().length, 1, 'the same picture is kept once');
+  const data = fs.readFileSync(picture(path.join(dir, 'x.png'), 40, 20, box('0000aa'))).toString('base64'); say('PostToolUse', { tool_name: 'mcp__browser__take_screenshot', tool_use_id: '4', agent_id: 'a', agent_type: 'Explore', tool_input: {}, tool_response: [{ type: 'text', text: 'Done' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data } }] }); await settle(); assert.deepEqual(names(), ['a:Used browser: take screenshot', 'main:home page.png']);
+  assert.equal(fs.readdirSync(path.join(shotsDir, 's')).length, 2); office.forget(office.sessions.get('s')); await settle(); assert.equal(fs.existsSync(path.join(shotsDir, 's')), false, 'pictures go when the session is forgotten'); fs.rmSync(dir, { recursive: true });
+  assert.equal(imageType(Buffer.from('<svg onload=alert(1)>')), null); assert.deepEqual(findImages({ tool_name: 'Bash', tool_input: { command: 'shot --out C:\\tmp\\a.png' }, tool_response: {} }).map(x => x.file), ['C:\\tmp\\a.png']);
+});
+
+test('no phantom agents, and no markdown marks on the papers', () => {
+  const { send, see } = start(); send('UserPromptSubmit', { prompt: 'Go' }); send('SubagentStop', { agent_id: 'helper', agent_type: '', last_assistant_message: 'internal' }); assert.equal(see().agents.length + see().past.length, 0);
+  assert.equal(plain('**The `FADE` change in [ink](src/ink.js) is fine.**\n- 10 bugs *elsewhere*'), 'The FADE change in ink is fine.\n• 10 bugs elsewhere'); assert.equal(plain('a * b * c and snake_case_name'), 'a * b * c and snake_case_name');
+});
+
+test('agent messages: what Claude told you, itself and its agents', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), file = path.join(dir, 't.jsonl'); let n = 0; const put = (type, content, more = {}) => fs.appendFileSync(file, `${JSON.stringify({ isSidechain: false, type, uuid: `u${++n}`, timestamp: new Date(1e12 + n * 1000).toISOString(), message: { content }, ...more })}\n`);
+  const office = new Office(), send = (name, more = {}) => office.handle({ session_id: 's', cwd: dir, transcript_path: file, hook_event_name: name, ...more }), s = () => office.sessions.get('s'), letters = async () => { await office.letters.read(s()); return office.letters.all(s()); };
+  send('UserPromptSubmit', { prompt: 'Go' }); put('user', 'Go'); put('assistant', [{ type: 'thinking', thinking: 'Risky bit first.' }]); put('assistant', [{ type: 'text', text: 'I will **look** first.' }]); put('assistant', [{ type: 'tool_use', id: 'c1', name: 'Agent', input: { description: 'Check login', prompt: 'Check it.\n- **all** of it' } }]);
+  send('PreToolUse', { tool_name: 'Agent', tool_use_id: 'c1', tool_input: { description: 'Check login', prompt: 'Check it.' } }); send('PostToolUse', { tool_name: 'Agent', tool_use_id: 'c1', tool_input: {}, tool_response: { status: 'async_launched', agentId: 'a1' } });
+  put('user', [{ type: 'tool_result', content: 'ok' }]); put('assistant', [{ type: 'text', text: 'Answer for you.' }]); put('user', '<task-notification>'); put('assistant', [{ type: 'text', text: 'Sidechain' }], { isSidechain: true }); put('assistant', [{ type: 'tool_use', id: 'c2', name: 'SendMessage', input: { to: 'a1', message: 'And logout.', summary: 'More' } }]);
+  let got = await letters(); assert.deepEqual(got.list.map(m => `${m.kind}>${m.to}: ${m.text}`), ['more>a1: And logout.', 'reply>you: Answer for you.', 'brief>a1: Check it.\n- **all** of it', 'note>self: I will look first.', 'thought>self: Risky bit first.']);
+  assert.deepEqual(got.people.map(p => `${p.key} ${p.name} ${p.count}`), ['you  1', 'self  2', 'a1 Nova 2']); assert.equal(office.view('s').letters, 5);
+  fs.appendFileSync(file, '{"type":"assistant","uuid":"half'); assert.equal((await letters()).list.length, 5, 'half a line waits'); fs.appendFileSync(file, `","timestamp":"${new Date(2e12).toISOString()}","message":{"content":[{"type":"text","text":"Still going."}]}}\n`);
+  got = await letters(); assert.equal(got.list[0].text, 'Still going.', 'what it is saying right now'); assert.equal(got.list[0].to, 'self', 'it may yet carry on'); send('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 'c9', tool_input: { to: 'a1', message: 'x' } }); assert.equal(office.view('s').main.now.text, 'Messaging Nova', 'by name, not by id');
+  send('Stop', { background_tasks: [{ id: 'a1', type: 'subagent' }] }); assert.equal(office.view('s').main.status, 'waiting'); got = await letters(); assert.equal(got.list.length, 6); assert.deepEqual([got.list[0].to, got.list[0].kind, got.list[0].text], ['you', 'reply', 'Still going.'], 'once it stops, that was its reply to you'); assert.equal(got.people[0].count, 2); assert.equal(office.view('s').letters, got.list.length); fs.rmSync(dir, { recursive: true });
+});
+
+test('messages to you: replies in pieces, questions, held-back and interrupted turns, but no error messages', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), file = path.join(dir, 't.jsonl'); let n = 0;
+  const put = (type, content, message = {}, more = {}) => fs.appendFileSync(file, `${JSON.stringify({ type, uuid: `u${++n}`, timestamp: new Date(1e12 + n * 1000).toISOString(), message: { content, ...message }, ...more })}\n`), text = t => [{ type: 'text', text: t }], done = id => ({ id, stop_reason: 'end_turn' }), tool = { type: 'tool_use', name: 'Read', input: {} };
+  const office = new Office(), send = (name, more = {}) => office.handle({ session_id: 's', cwd: dir, transcript_path: file, hook_event_name: name, ...more }), s = () => office.sessions.get('s'), fresh = async () => { await office.letters.read(s()); const { list } = office.letters.all(s()); return list.slice(0, list.length - before).map(m => `${m.kind}>${m.to}: ${m.text}`); }; let before = 0;
+  const next = async want => { assert.deepEqual(await fresh(), want); before = office.view('s').letters; };
+  send('UserPromptSubmit', { prompt: 'Go' }); put('user', 'Go');
+  put('assistant', text('Looking.'), { id: 'm1', stop_reason: 'tool_use' }); await next(['note>self: Looking.']); put('assistant', [{ ...tool, id: 'c1' }], { id: 'm1', stop_reason: 'tool_use' });
+  put('assistant', text('Part one.'), done('m2')); put('assistant', text('Part two.'), done('m2')); await next(['reply>you: Part one.\n\nPart two.']); // it is known to be the last, even before the turn ends
+  put('user', 'Stop hook feedback: draw the map', {}, { isMeta: true }); put('assistant', text('Drawing it.'), { id: 'm3', stop_reason: 'tool_use' }); put('assistant', [{ ...tool, id: 'c2' }], { id: 'm3', stop_reason: 'tool_use' }); await next(['note>self: Drawing it.']);
+  put('assistant', [{ type: 'tool_use', id: 'c3', name: 'AskUserQuestion', input: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: 'Bold' }, { label: 'Blue' }] }, { question: 'How big?' }] } }]); await next(['question>you: Which colour?\n• Red: Bold\n• Blue\n\nHow big?']);
+  put('assistant', text('About to read.'), { id: 'm4' }); put('assistant', [{ ...tool, id: 'c4' }], { id: 'm4' }); put('user', text('[Request interrupted by user for tool use]')); await next(['note>self: About to read.']);
+  put('assistant', text("You've hit your 5-hour limit"), { model: '<synthetic>' }, { isApiErrorMessage: true }); await next([]); assert.equal(office.letters.all(s()).people[0].count, 2); fs.rmSync(dir, { recursive: true });
+});
+
+test('running out of tokens: begging rather than a wall of error text', () => {
+  const hit = 'Agent terminated early due to an API error: You\'ve hit your 5-hour limit · resets 3:40pm (Europe/London) · out of usage credits (error type rate_limit, HTTP 429)';
+  assert.deepEqual(outOfTokens(hit), { until: '3:40pm' }); assert.deepEqual(outOfTokens('Claude usage limit reached. Your limit will reset at 3pm.'), { until: '3pm' }); assert.equal(outOfTokens('I added a rate limit to the login page.'), null);
+  const { office, send, see } = start(); send('UserPromptSubmit', { prompt: 'Swarm it' }); spawn(send, 'a1', 'c1', 'general-purpose', 'Draw the dials'); spawn(send, 'a2', 'c2', 'general-purpose', 'Write the login page');
+  send('UserPromptSubmit', { prompt: `<task-notification><task-id>a1</task-id><status>failed</status><summary>Agent "Draw the dials" failed: ${hit}</summary></task-notification>` });
+  const a = see().agents.find(a => a.id === 'a1'); assert.equal(a.label, 'Out of tokens'); assert.deepEqual(a.limit, { until: '3:40pm' }); assert.equal(see().board.done[0].note, 'Ran out of tokens, back at 3:40pm'); assert.equal(office.usage.five_hour.used, 100);
+  send('SubagentStop', { agent_id: 'a2', last_assistant_message: 'Done. The page now says when you have hit your usage limit.' }); assert.equal(see().agents.find(a => a.id === 'a2').limit, null, 'writing about limits is not running into one');
+  send('StopFailure', { agent_id: 'a9', error: 'rate_limit' }); assert.notEqual(see().main.status, 'failed', 'an agent\'s trouble is not Claude\'s');
+  send('StopFailure', { error: 'rate_limit', last_assistant_message: 'You\'ve hit your 5-hour limit · resets 3:40pm (Europe/London)' }); assert.equal(see().main.label, 'Out of tokens'); assert.equal(see().main.limit.until, '3:40pm');
+  send('UserPromptSubmit', { prompt: 'Carry on' }); assert.equal(see().main.limit, null);
+  send('StopFailure', { error: 'server_error', last_assistant_message: 'API Error: Overloaded' }); assert.equal(see().main.label, 'Stopped'); assert.equal(see().main.limit, null);
+});
+
+test('the usage clock only believes sensible readings', () => {
+  const { office } = start(); const heard = []; office.on('usage', u => heard.push(structuredClone(u)));
+  office.measure([{ kind: 'five_hour', percentUsed: 47.5, resetsAt: '2030-01-01T12:00:00Z' }, { kind: 'seven_day', percentUsed: 130 }, { kind: 'spend_limit', percentUsed: 5 }]); assert.equal(heard[0].five_hour.used, 47.5); assert.equal(heard[0].five_hour.resets, Date.parse('2030-01-01T12:00:00Z')); assert.equal(heard[0].seven_day.used, 100); assert.equal(heard[0].spend_limit, undefined);
+  for (const bad of [null, 'x', [{ kind: 'five_hour', percentUsed: 'lots' }], [{ kind: '__proto__', percentUsed: 1 }]]) office.measure(bad); assert.equal(heard.length, 1);
+  const noon = new Date(2030, 0, 1, 12, 0); assert.equal(nextTime('3:40pm', noon), new Date(2030, 0, 1, 15, 40).getTime()); assert.equal(nextTime('9am', noon), new Date(2030, 0, 2, 9, 0).getTime()); assert.equal(nextTime('12am', noon), new Date(2030, 0, 2, 0, 0).getTime()); assert.equal(nextTime('Jan 3, 9am', noon), null);
+});
+
+test('the speech bubble: while Claude works, your words ride along with his next step', () => {
+  const { office, send, see } = start(); send('UserPromptSubmit', { prompt: 'Build it' }); spawn(send, 'a1', 'c1', 'Explore', 'Find the login code');
+  const words = 'Use **blue**, not `green`.\npassword=hunter22 is only a test'; assert.ok(office.tell('s1', `  ${words}  `)); assert.equal(see().talk.when, 'step'); assert.equal(see().talk.notes[0].status, 'waiting'); assert.ok(!see().talk.notes[0].text.includes('hunter22'), 'hidden on screen');
+  assert.equal(send('PostToolUse', { agent_id: 'a1', tool_name: 'Read', tool_use_id: 'x1', tool_input: { file_path: 'C:\\Code\\shop\\a.ts' } }), null, 'never handed to an agent');
+  const reply = send('PostToolUse', { tool_name: 'Read', tool_use_id: 'x2', tool_input: { file_path: 'C:\\Code\\shop\\b.ts' } }); assert.equal(reply.hookSpecificOutput.hookEventName, 'PostToolUse'); assert.ok(reply.hookSpecificOutput.additionalContext.endsWith(words), 'word for word');
+  assert.equal(see().talk.notes[0].status, 'heard'); assert.ok(see().board.doing.some(c => c.title.startsWith('Use **blue**')) || see().board.doing.some(c => c.title.includes('blue'))); assert.equal(send('PostToolUse', { tool_name: 'Read', tool_use_id: 'x3', tool_input: {} }), null, 'only once');
+  office.tell('s1', 'One more thing'); const stop = send('Stop', { last_assistant_message: 'Done.', background_tasks: [] }); assert.equal(stop.hookSpecificOutput.hookEventName, 'Stop'); assert.equal(see().main.status, 'thinking');
+  assert.equal(office.tell('s1', '   '), null); assert.equal(office.tell('nobody', 'hi'), null); send('SessionEnd'); assert.equal(office.tell('s1', 'hi'), null); assert.equal(see().talk.when, 'closed');
+});
+
+test('the speech bubble: when Claude is resting, it wakes him', () => {
+  const { office, send, see } = start(); send('UserPromptSubmit', { prompt: 'Build it' }); send('Stop', { background_tasks: [] }); assert.equal(see().talk.when, 'later', 'nobody is listening yet');
+  office.tell('s1', 'First'); assert.equal(see().talk.notes[0].status, 'waiting'); let got = null; office.listen('s1', 'hook', n => { got = n; }); assert.equal(got.text, 'First'); assert.equal(see().talk.notes[0].status, 'handed');
+  send('UserPromptSubmit', { prompt: '<task-notification><summary>Stop hook feedback</summary></task-notification><system-reminder>First</system-reminder>' }); assert.equal(see().talk.notes[0].status, 'heard'); assert.equal(see().main.job, 'First'); assert.equal(see().board.doing.length, 1);
+  send('Stop', { background_tasks: [] }); let ended; office.listen('s1', 'hook', n => { ended = n; }); assert.equal(see().talk.when, 'now'); send('UserPromptSubmit', { prompt: 'Typed in Claude Code instead' }); assert.equal(ended, null, 'the wait ends when you type something there');
+  office.tell('s1', 'While busy'); let early = 'not called'; office.listen('s1', 'hook', n => { early = n; }); assert.equal(early, 'not called', 'nobody is woken who is already awake');
+});
+
+test('the speech bubble: the mod goes first, and the hooks step in if it drops something', () => {
+  const { office, send, see } = start(); send('UserPromptSubmit', { prompt: 'Build it' }); let got = null; const wait = () => office.listen('s1', 'mod', n => { got = n; }); wait();
+  office.tell('s1', 'Mid-task'); assert.equal(got.text, 'Mid-task'); assert.equal(got.busy, true); assert.equal(send('PostToolUse', { tool_name: 'Read', tool_use_id: 'm1', tool_input: {} }), null, 'not said twice'); office.confirm('s1', { note: got.id, ok: true }); assert.equal(see().talk.notes[0].status, 'heard');
+  send('Stop', { background_tasks: [] }); wait(); office.tell('s1', 'Resting now'); assert.equal(got.busy, false); send('UserPromptSubmit', { prompt: 'Resting now' }); office.confirm('s1', { note: got.id, ok: true }); assert.equal(see().board.doing.filter(c => c.title === 'Resting now').length, 1, 'one request, not two');
+  send('Stop', { background_tasks: [] }); wait(); office.tell('s1', 'After Esc'); office.confirm('s1', { note: got.id, ok: false, why: 'the session was stopped and nobody has sent input since' }); got = null; wait(); assert.equal(got, null, 'held back until you type there'); assert.equal(see().talk.when, 'later');
+  send('UserPromptSubmit', { prompt: 'Back again' }); assert.equal(got.text, 'After Esc'); office.confirm('s1', { note: got.id, ok: false, why: 'something else broke' }); const reply = send('PostToolUse', { tool_name: 'Read', tool_use_id: 'm2', tool_input: {} }); assert.match(reply.hookSpecificOutput.additionalContext, /After Esc$/);
+});
+
+test('C4 boards: no line ever runs behind a box, and no lane or box sits on another', () => {
+  const map = text => { const links = text.split(' ').map(l => l.split('>')).map(([from, to]) => ({ from, to })); return [[...new Set(links.flatMap(l => [l.from, l.to]))].map(id => ({ id })), links]; };
+  const area = { left: 48, right: 2000, top: 160, bottom: 1240 };
+  for (const text of ['a>b', 'app>rec app>drv app>acc app>road rec>dev drv>ana drv>map acc>cloud app>map app>ana', 'a>b b>a b>c c>d a>d d>a a>e e>d f>c g>h b>h', 'a>b b>c c>d d>e e>f a>f a>e b>f a>c', 'a>x b>x c>x d>x e>x f>x g>x x>y x>z a>z g>y']) {
+    const r = layOut(...map(text), area), boxes = Object.values(r.box), all = [...boxes, ...r.lines.flatMap(l => l.lanes)];
+    for (const l of r.lines) for (const h of l.hops) for (let t = 0.04; t < 1; t += 0.04) { const [x, y] = along(h, t); assert.ok(!boxes.some(b => x > b.x + 1 && x < b.x + b.w - 1 && y > b.y && y < b.y + b.h), `${text}: ${l.link.from}>${l.link.to} runs behind a box`); }
+    for (const p of all) { assert.ok(p.y > area.top - 1 && p.y + p.h < area.bottom + 1 && p.x > area.left - 1 && p.x + p.w < area.right + 1, `${text}: off the board`); for (const q of all) if (p !== q && p.i === q.i) assert.ok(p.y + p.h <= q.y + 0.01 || q.y + q.h <= p.y + 0.01, `${text}: overlapping`); }
+  }
+  assert.equal(Object.keys(layOut([{ id: 'a' }, { id: 'b' }, { id: 'c' }], [], area).box).length, 3); assert.equal(layOut([{ id: 'a' }], [{ from: 'a', to: 'gone' }, { from: 'a', to: 'a' }], area).lines.length, 0);
+});
+
+const OPENED = '<ide_opened_file>The user opened the file c:\\Code\\shop\\README.md in the IDE. This may or may not be related to the current task.</ide_opened_file>';
+const PICKED = '<ide_selection>The user selected the lines 3 to 9 from c:\\Code\\shop\\src\\pay.ts:\nconst a = 1;\n</b>\n\nThis may or may not be related to the current task.</ide_selection>';
+
+test('tags: what the editor adds is kept apart from your own words', () => {
+  assert.deepEqual(yourWords(`${OPENED}\n${PICKED}\nfix the readme`), { text: 'fix the readme', tags: [{ kind: 'Open file', label: 'README.md', title: 'c:\\Code\\shop\\README.md' }, { kind: 'Selection', label: 'pay.ts, lines 3 to 9', title: 'c:\\Code\\shop\\src\\pay.ts' }] });
+  for (const mine of ['<ide_opened_file> still shows as raw text', 'Put a <b>bold</b> <div class="x">here</div>', '<ide_selection>my own words</ide_selection>', '  two  spaces\n\n\n\nkept ']) assert.deepEqual(yourWords(mine), { text: mine, tags: [] });
+  const pasted = yourWords(`I get this\n\n<pasted_content id="09">\nline 1\n</pasted_content>\n${OPENED}\n</pasted_content id="09">\n\nin my build`); assert.equal(pasted.text, 'I get this\n\nin my build'); assert.deepEqual(pasted.tags.map(t => `${t.kind} ${t.label}`), ['Pasted 3 lines'], 'a paste is one thing, whatever is in it');
+  assert.equal(yourWords(OPENED).text, 'Shared README.md'); assert.equal(yourWords('<pasted_content>\nError: no such file\n</pasted_content>').text, 'Error: no such file');
+  assert.deepEqual(yourWords('<browser_instruction># Chrome</browser_instruction><browser tabGroupId="1" tabId="2"></browser>@browser look<system-reminder>x</system-reminder>'), { text: '@browser look', tags: [{ kind: 'Browser', label: 'Chrome tab', title: '' }] });
+  assert.equal(yourWords('<pasted_content>password=hunter2222</pasted_content>go').tags[0].title, 'password=[hidden]');
+});
+
+test('tags: never raw on the papers, the Kanban or the messages, even from an older save', () => {
+  const { office, send, see } = start(); send('UserPromptSubmit', { prompt: `${OPENED}\nfix the readme`, session_title: `${OPENED} fix` });
+  let v = see(); assert.equal(v.main.job, 'fix the readme'); assert.equal(v.main.tags[0].label, 'README.md'); assert.equal(v.board.doing[0].title, 'fix the readme'); assert.equal(v.board.doing[0].tags.length, 1); assert.equal(v.messages[0].text, 'fix the readme'); assert.equal(v.messages[0].tags.length, 1); assert.equal(v.title, 'fix');
+  send('Stop', { background_tasks: [] }); office.listen('s1', 'mod', () => {}); office.tell('s1', 'And the tests'); send('UserPromptSubmit', { prompt: `${OPENED}\nAnd the tests` });
+  v = see(); assert.equal(v.talk.notes.at(-1).status, 'heard'); assert.equal(v.board.doing.length, 1); assert.equal(v.main.job, 'And the tests');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), saveFile = path.join(dir, 'state.json'), old = (office.saveFile = saveFile, office.saveNow(), office.saveFile = null, JSON.parse(fs.readFileSync(saveFile, 'utf8'))[0]);
+  delete old.agents.main.tags; old.agents.main.job = `${OPENED} review it`; old.requests = [{ id: 'r1', text: `<ide_selection>The user selected the lines 1 to 122 from c:\\Code\\shop\\a.rules:\n${'x'.repeat(300)}…`, t: 1, status: 'done' }];
+  fs.writeFileSync(saveFile, JSON.stringify([old])); v = new Office({ saveFile }).view('s1'); fs.rmSync(dir, { recursive: true });
+  assert.equal(v.main.job, 'review it'); assert.equal(v.main.tags[0].kind, 'Open file'); assert.equal(v.board.done[0].title, 'Shared a.rules, lines 1 to 122', 'cut short before its closing tag');
+});
+
+test('the speech bubble: screenshots you add reach Claude as files, and your words stay as typed', async () => {
+  const dir = project(), office = new Office({ shotsDir: path.join(dir, 'kept') }), send = (n, more = {}) => office.handle({ session_id: 's', cwd: dir, hook_event_name: n, ...more }), see = () => office.view('s');
+  const pic = c => fs.readFileSync(picture(path.join(dir, `${c}.png`), 20, 20, [[2, 2, 10, 10, c]])).toString('base64'), files = text => [...text.matchAll(/Open it with Read: (.+?)\]/g)].map(m => m[1]); let got = null;
+  send('UserPromptSubmit', { prompt: 'Build it' }); send('Stop', { background_tasks: [] }); send('Stop', { stop_hook_active: true, background_tasks: [] }); office.listen('s', 'hook', n => { got = n; });
+  office.tell('s', 'Why is this red?', [{ name: 'page.png', data: pic('aa0000') }]); assert.match(got.text, /^Why is this red\?\n\n\[Screenshot attached/); assert.equal(files(got.text).length, 1); assert.equal(imageType(fs.readFileSync(files(got.text)[0])), 'png', 'it is there before Claude hears of it');
+  send('UserPromptSubmit', { prompt: `<system-reminder>${got.text}</system-reminder>` }); assert.equal(see().main.job, 'Why is this red?'); assert.deepEqual(see().main.tags.map(t => `${t.kind} ${t.label}`), ['Screenshot page.png']); assert.deepEqual(see().shots.map(x => `${x.who}:${x.name}`), ['you:page.png']);
+  send('PostToolUse', { tool_name: 'Read', tool_use_id: 'r', tool_input: { file_path: files(got.text)[0] } }); await new Promise(r => setTimeout(r, 80)); assert.equal(see().shots.length, 1, 'opening it does not make it his');
+  office.tell('s', '', [{ name: 'a.png', data: pic('00aa00') }, { name: 'b.png', data: pic('0000aa') }]); const reply = send('PostToolUse', { tool_name: 'Read', tool_use_id: 'r2', tool_input: {} }); assert.equal(files(reply.hookSpecificOutput.additionalContext).length, 2); assert.equal(see().main.job, 'Shared 2 screenshots'); assert.doesNotMatch(reply.hookSpecificOutput.additionalContext, /Shared 2/, 'words you did not type are not put in your mouth');
+  send('Stop', { background_tasks: [] }); office.listen('s', 'mod', n => { got = n; }); office.tell('s', 'And this?', [{ name: 'c.png', data: pic('aaaa00') }]); send('UserPromptSubmit', { prompt: got.text }); office.confirm('s', { note: got.id, ok: true }); assert.equal(see().main.job, 'And this?'); assert.equal(see().board.doing.length, 1, 'one request, not two');
+  assert.equal(office.tell('s', 'x', [{ name: 'fake.png', data: Buffer.from('<svg onload=alert(1)>').toString('base64') }]), null); assert.equal(office.tell('s', 'x', Array(7).fill({ name: 'a.png', data: pic('00aa00') })), null); assert.equal(office.tell('s', '', []), null); fs.rmSync(dir, { recursive: true });
+});
+
+test('the speech bubble: a long step does not let a second message overtake the first', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const { office, send, see } = start(); send('UserPromptSubmit', { prompt: 'Build it' });
+  let got = null; office.listen('s1', 'mod', n => { got = n; }); office.tell('s1', 'First'); assert.equal(got.text, 'First'); t.mock.timers.tick(50_000); office.tell('s1', 'Second');
+  assert.equal(send('PostToolUse', { tool_name: 'Bash', tool_use_id: 'x1', tool_input: { command: 'sleep 58' } }), null, 'the mod still has the first');
+  assert.ok(!JSON.stringify(send('UserPromptSubmit', { prompt: 'First' }) || {}).includes('Second'), 'and has only just passed it on'); office.confirm('s1', { note: got.id, ok: true });
+  office.listen('s1', 'mod', n => { got = n; }); assert.equal(got.text, 'Second'); assert.deepEqual(see().talk.notes.map(n => n.status), ['heard', 'handed']);
 });

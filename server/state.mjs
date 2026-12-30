@@ -2,8 +2,10 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ACTIVITY, DEPARTMENTS, clean, department, describe, oneLine } from './describe.mjs';
-import { C4_FILE, c4Stamp, liveBoxes, loadC4, projectRoot } from './c4.mjs';
+import { ACTIVITY, DEPARTMENTS, clean, department, describe, nextTime, oneLine, outOfTokens, plain, yourWords } from './describe.mjs';
+import { C4_FILE, c4Stamp, isProject, liveBoxes, loadC4, mapText, projectRoot } from './c4.mjs';
+import { Letters } from './letters.mjs';
+import { Shots, folderName } from './shots.mjs';
 
 const NAMES = 'Nova Pip Juno Otis Wren Kit Fern Rudy Tess Moss Zed Uma Bo Nell Vic Sol Iris Gus Mabel Finn Dot Hugo Ziggy Olive Ned Lark Bea Rex Poppy Tock'.split(' ');
 const SEATS = 4; // desks per department
@@ -13,7 +15,11 @@ const GENERIC = /^(general-purpose|claude|explore|plan|workflow.*|)$/i;
 const MACHINE = /^\s*<(task-notification|teammate-message|system-reminder|local-command|command-name|command-message|bash-|cross-session|channel|agent-)/i;
 const tag = (name, s) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(s)?.[1]?.trim();
 const same = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const isOver = a => a.status === 'done' || a.status === 'failed';
+const NOTE = `The user is watching this session live in Claude's Office. It reports each step by itself, so don't narrate for it or mention it. Work alone unless the user says "swarm it" or asks for several agents. When you do start agents, give each a short, specific description: it becomes the job title on that agent's desk.`;
+const MAP_FIRST = `Before you finish: this project still has no C4 map, and the user has made a quick first one part of hooking in. Write ${C4_FILE} now, using the "First map" part of the claudes-office:c4 skill. If the user has told you to skip it, just finish. End with one short line, because your answer is already on screen.`;
+const MOST_PICTURES = 6; // with one message
+const FROM_YOU = 'The user typed this to you in your speech bubble in Claude\'s Office, the 3D view of this session:';
+const isOver = a => a.status === 'done' || a.status === 'failed', isFree = a => ['idle', 'waiting', 'failed'].includes(a.status);
 
 export const modelName = id => {
   const m = /(opus|sonnet|haiku|fable|mythos)[-_ ]?([\d.-]*)/i.exec(id || '');
@@ -22,12 +28,24 @@ export const modelName = id => {
   return (m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + ' ' + v).trim();
 };
 
+/** Older versions saved your prompts with the editor's own tags still in the text. */
+function tidy(s) {
+  const fix = (o, k) => { if (!o || o.tags) return; const { text, tags } = yourWords(o[k], { cut: true }); if (text !== o[k]) Object.assign(o, { [k]: text, tags }); };
+  fix(s.agents?.main, 'job'); for (const r of s.requests || []) fix(r, 'text'); for (const m of s.messages || []) if (m.from === 'you') fix(m, 'text');
+  s.title = oneLine(yourWords(s.title, { cut: true, bare: true }).text, 60); return s;
+}
+
 export class Office extends EventEmitter {
-  constructor({ saveFile = null } = {}) {
+  constructor({ saveFile = null, shotsDir = null } = {}) {
     super();
     this.sessions = new Map();
     this.saveFile = saveFile;
+    this.letters = new Letters();
+    this.ears = new Map(); // who in each session is waiting to hear from you
+    this.usage = {}; // how much of your limits you have used: { five_hour: { used, resets, at }, seven_day }
     this.load();
+    for (const s of this.sessions.values()) this.catchUp(s);
+    this.shots = shotsDir && new Shots(shotsDir); this.shots?.tidy(this.sessions.keys());
   }
 
   // ---------------------------------------------------------------- people
@@ -37,22 +55,34 @@ export class Office extends EventEmitter {
     if (!s) {
       const root = projectRoot(ev.cwd);
       // A new session in a project takes over the floor its closed one had.
-      for (const x of this.sessions.values()) if (x.ended && x.root === root) { this.sessions.delete(x.id); this.emit('gone', x.id); }
+      for (const x of this.sessions.values()) if (x.ended && x.root === root) this.forget(x);
       const used = new Set([...this.sessions.values()].map(x => x.floor));
       let floor = 1; while (used.has(floor)) floor++;
       s = {
         id: ev.session_id, floor, root, project: root.split(/[\\/]/).filter(Boolean).at(-1) || root, title: '', model: '', demo: !!ev.demo,
         startedAt: Date.now(), seenAt: Date.now(), ended: false, n: 0,
-        agents: {}, past: [], requests: [], tasks: {}, messages: [], spawns: {}, c4: loadC4(root),
+        agents: {}, past: [], requests: [], tasks: {}, messages: [], spawns: {}, shots: [], c4: loadC4(root),
       };
       s.agents.main = this.newAgent(s, 'main', 'main');
       this.sessions.set(s.id, s);
     }
-    s.seenAt = Date.now();
+    s.seenAt = Date.now(); s.shots ||= [];
+    if (ev.entrypoint) s.scripted = /^sdk/.test(ev.entrypoint); // claude -p and the SDK: someone else is reading the answer
     if (ev.transcript_path) s.transcript = ev.transcript_path;
-    if (ev.session_title) s.title = oneLine(ev.session_title, 60);
+    if (ev.session_title) s.title = oneLine(yourWords(ev.session_title, { cut: true, bare: true }).text, 60);
     return s;
   }
+
+  /** A step in plain words, with agents called by name rather than by id. */
+  words(s, ev) {
+    const input = ev.tool_input || {}, to = ev.tool_name === 'SendMessage' && this.find(s, input.to || input.recipient);
+    return describe(ev.tool_name, to ? { ...input, to: to.id === 'main' ? 'main' : to.name } : input, s.root);
+  }
+
+  /** Picks up anything new Claude has told you, itself or its agents. */
+  catchUp(s) { this.letters.read(s).then(fresh => { if (fresh) this.changed(s); }).catch(() => {}); }
+
+  forget(s) { const ear = this.ears.get(s.id); if (ear) { this.hangUp(ear, 'hook'); this.hangUp(ear, 'mod'); this.ears.delete(s.id); } this.sessions.delete(s.id); this.letters.drop(s.id); this.shots?.drop(s.id); this.emit('gone', s.id); this.save(); }
 
   newAgent(s, id, type) {
     return {
@@ -79,6 +109,7 @@ export class Office extends EventEmitter {
   /** Works out which job an agent was started for. Claude Code records it beside the agent's transcript. */
   link(s, a, spawnId = null) {
     const meta = this.readMeta(s, a);
+    if (a.vague) { a.job = ''; a.prompt = ''; }
     const free = Object.entries(s.spawns).find(([, sp]) => !sp.agentId && (sp.type === a.type || !sp.type));
     const key = spawnId || meta?.toolUseId || (!a.spawn && free?.[0]) || a.spawn;
     const sp = key && s.spawns[key];
@@ -91,8 +122,10 @@ export class Office extends EventEmitter {
       if (other) { other.spawn = null; this.link(s, other); }
     } else if (meta?.description) a.job = oneLine(meta.description, 140);
     if (!a.prompt) a.prompt = this.firstPrompt(s, a);
+    a.vague = !a.job && !a.prompt; // nothing to go on yet, so look again at its next step
     if (!a.job) a.job = oneLine(a.prompt, 90) || 'Working out what to do';
     this.seat(s, a);
+    if (s.spawns[a.spawn]) Object.assign(s.spawns[a.spawn], { called: a.name, dept: a.dept, desk: a.desk }); // so its letters keep its name after it has gone
   }
 
   seat(s, a) {
@@ -140,12 +173,13 @@ export class Office extends EventEmitter {
   hear(s, a) {
     clearTimeout(a.live.timer);
     a.live.timer = setTimeout(() => {
+      if (a.id === 'main') this.catchUp(s);
       for (const line of this.tail(s, a, 98_304)) {
         if (!line.includes('"assistant"') || !line.includes('"text"')) continue;
         let m; try { m = JSON.parse(line); } catch { continue; }
         const text = m.type === 'assistant' && m.message?.content?.filter?.(b => b.type === 'text').map(b => b.text).join('\n').trim();
         if (!text) continue;
-        const t = clean(text, 600); if (t !== a.saying) { a.saying = t; this.changed(s); }
+        const t = clean(plain(text), 600); if (t !== a.saying) { a.saying = t; this.changed(s); }
         return;
       }
     }, 120);
@@ -163,10 +197,10 @@ export class Office extends EventEmitter {
     setTimeout(look, 400).unref?.();
   }
 
-  message(s, from, to, text, kind = 'note') {
+  message(s, from, to, text, kind = 'note', tags = []) {
     const last = s.messages.at(-1);
-    if (last && last.from === from && last.to === to && last.text === text) return;
-    s.messages.push({ id: `${s.id.slice(0, 4)}-${s.messageNo = (s.messageNo || 0) + 1}`, t: Date.now(), from, to, text: clean(text, 1200), kind });
+    if (last && last.from === from && last.to === to && last.text === clean(from === 'you' ? text : plain(text), 1200)) return;
+    s.messages.push({ id: `${s.id.slice(0, 4)}-${s.messageNo = (s.messageNo || 0) + 1}`, t: Date.now(), from, to, text: clean(from === 'you' ? text : plain(text), 1200), kind, ...(tags.length && { tags }) });
     if (s.messages.length > 60) s.messages.shift();
   }
 
@@ -177,45 +211,140 @@ export class Office extends EventEmitter {
     if (!ev?.session_id || !ev.hook_event_name) return null;
     const s = this.session(ev);
     const on = this['on' + ev.hook_event_name];
-    const reply = on ? on.call(this, s, ev) : null;
+    let reply = on ? on.call(this, s, ev) : null;
     if (ev.hook_event_name !== 'SessionEnd') s.ended = false;
-    this.changed(s);
+    if (!reply && !ev.agent_id && /^(PostToolUse|PostToolUseFailure|Stop|UserPromptSubmit)$/.test(ev.hook_event_name)) reply = this.slip(s, ev.hook_event_name);
+    if (/^(UserPromptSubmit|SessionEnd)$/.test(ev.hook_event_name)) { const ear = this.ears.get(s.id); if (ear) { ear.stopped = false; this.hangUp(ear, 'hook'); } } // no need to wake anyone
+    this.passOn(s); this.changed(s);
     return reply || null;
   }
 
   onSessionStart(s, ev) {
     if (ev.model) s.model = s.agents.main.model = modelName(ev.model);
     s.c4 = loadC4(s.root);
+    return this.brief(s, ev);
   }
+
+  /** What a session is told once, at the start (or at its first prompt, if it was hooked in halfway through). */
+  brief(s, ev) {
+    s.briefed = true; let more = `Once this project has a few parts, draw its C4 map with the claudes-office:c4 skill.`;
+    if (s.c4.source === 'claude') more = `Your agents are given the map below when they start, so keep it true: if you add, remove or reconnect a major part, update ${C4_FILE} with the claudes-office:c4 skill.\n\n${mapText(s.c4.data)}`;
+    else if (this.needsMap(s)) more = `This project has no C4 map yet, and hooking in includes a quick first one. Draw it as you get to know the code for this request, before you start any agents, using the "First map" part of the claudes-office:c4 skill. Folders so far: ${s.c4.data.containers.nodes.map(n => `${n.id} (${[n.tech, n.desc].filter(Boolean).join(', ')})`).join(', ')}.`;
+    return { hookSpecificOutput: { hookEventName: ev.hook_event_name, additionalContext: `${NOTE} ${more}` } };
+  }
+
+  needsMap(s) { return s.c4.source !== 'claude' && !s.demo && !s.scripted && isProject(s.root); }
 
   onUserPromptSubmit(s, ev) {
     const main = s.agents.main; const text = String(ev.prompt || '');
     const midTurn = ['working', 'thinking', 'waiting', 'needs-you'].includes(main.status); // you added something while it was busy
     main.ask = null; main.status = 'thinking'; if (!midTurn) main.live.steps = {};
+    const typed = same(yourWords(text).text), told = (s.notes || []).filter(n => n.status === 'handed' && (n.by === 'mod' ? [same(text), typed].includes(same(n.give || n.text)) : MACHINE.test(text))); // from the speech bubble
     if (MACHINE.test(text)) {
+      for (const n of told) this.heard(s, n, midTurn);
       const a = s.agents[tag('task-id', text)];
       if (a && !isOver(a)) this.finish(s, a, /fail|kill|error/i.test(tag('status', text) || '') ? 'failed' : 'done', tag('result', text) || tag('summary', text));
       return;
     }
-    if (!midTurn) this.closeRequest(s, 'stopped', 'This one never finished');
-    s.requests.push({ id: `r${s.requestNo = (s.requestNo || 0) + 1}`, text: clean(text, 4000), t: Date.now(), status: 'doing', endedAt: null });
+    for (const n of told) { n.status = 'heard'; const ear = this.ears.get(s.id); if (ear && n.by === 'mod') ear.seen = Date.now(); } // it was only waiting for a long step to end
+    this.request(s, told[0]?.text ?? text, midTurn, told[0]?.pics);
+    if (!s.briefed) return this.brief(s, ev);
+  }
+
+  /** You asked for something: it goes on the Kanban and on Claude's paper. */
+  request(s, prompt, midTurn, pics = []) {
+    const main = s.agents.main, { text, tags } = yourWords(prompt); tags.push(...pics.map(p => ({ kind: 'Screenshot', label: p.name, title: p.name, shot: p.id }))); if (!midTurn) this.closeRequest(s, 'stopped', 'This one never finished');
+    s.requests.push({ id: `r${s.requestNo = (s.requestNo || 0) + 1}`, text: clean(text, 4000), tags, t: Date.now(), status: 'doing', endedAt: null });
     if (s.requests.length > 40) s.requests.shift();
-    main.job = clean(text, 4000); main.saying = ''; main.result = ''; main.startedAt = Date.now(); main.endedAt = null;
-    this.message(s, 'you', 'main', text, 'request');
+    main.job = clean(text, 4000); main.tags = tags; main.saying = ''; main.result = ''; main.startedAt = Date.now(); main.endedAt = null;
+    this.message(s, 'you', 'main', text, 'request', tags);
     for (const a of Object.values(s.agents)) if (a.id !== 'main' && isOver(a)) this.retire(s, a);
   }
+
+  // ---------------------------------------------------------------- the speech bubble
+
+  /** Something you typed into Claude's speech bubble, with any screenshots you added: [{ name, data }], in base64. It is passed on at the first chance there is. */
+  tell(id, text, pictures = []) {
+    const s = this.sessions.get(id); text = String(text || '').trim(); if (!s || s.ended || s.scripted || !(text || pictures.length) || text.length > 8000 || pictures.length > MOST_PICTURES) return null; // cutting in on a script would spoil its answer
+    const pics = pictures.length ? this.shots?.attach(s, pictures) : []; if (!pics) return null;
+    // Only text can be passed on, so Claude is told where each picture is. `give` is what he gets, and `text` is what the office shows.
+    const give = [text, pics.map(p => `[Screenshot attached. Open it with Read: ${p.path}]`).join('\n')].filter(Boolean).join('\n\n');
+    const note = { id: `n${s.noteNo = (s.noteNo || 0) + 1}`, text: text || (pics.length === 1 ? 'Shared a screenshot' : `Shared ${pics.length} screenshots`), give, pics: pics.map(({ id, name }) => ({ id, name })), t: Date.now(), status: 'waiting' }; s.notes = [...(s.notes || []), note].slice(-20);
+    if (s.demo) setTimeout(() => { this.heard(s, note, true); s.agents.main.saying = 'I heard you! But this shop is only pretend, so nothing will come of it. Hook a real session in and tell me again.'; this.changed(s); }, 1500).unref();
+    else this.passOn(s);
+    this.changed(s); return note;
+  }
+
+  /**
+   * Someone in a session is waiting to hear from you: `mod` is the mod in mods/office-link, and `hook` is hooks/listen.mjs, which waits only while Claude is idle.
+   * `give(note)` ends the wait, with a note to pass on or with null. Call what this returns if they hang up.
+   */
+  listen(id, by, give) {
+    const ear = this.ears.get(id) || {}, s = this.sessions.get(id); this.hangUp(ear, by); ear[by] = give; if (by === 'mod') ear.seen = Date.now(); this.ears.set(id, ear);
+    if (s) { this.passOn(s); this.changed(s); }
+    return () => { if (ear[by] === give) { ear[by] = null; if (s) this.changed(s); } };
+  }
+
+  hangUp(ear, by) { const give = ear[by]; ear[by] = null; give?.(null); }
+
+  /** The mod speaks for you best, so it goes first. It asks again every few seconds, and is left out if it ever lets a message drop. */
+  modHere(s) { const ear = this.ears.get(s.id); return !!ear && !ear.dropped && (!!ear.mod || Date.now() - ear.seen < 45_000 || s.notes?.some(n => n.status === 'handed' && n.by === 'mod')); }
+
+  passOn(s) {
+    const ear = this.ears.get(s.id), note = s.notes?.find(n => n.status === 'waiting'), free = isFree(s.agents.main); if (!ear || !note || ear.stopped) return;
+    const by = this.modHere(s) ? 'mod' : free ? 'hook' : null, give = by && ear[by]; if (!give) return;
+    Object.assign(note, { status: 'handed', by, at: Date.now() }); ear[by] = null; give({ id: note.id, text: note.give || note.text, from: FROM_YOU, busy: !free });
+  }
+
+  /** While Claude works, a message rides along with the answer to one of his hooks, so he sees it at his next step. */
+  slip(s, hook) {
+    const notes = (s.notes || []).filter(n => n.status === 'waiting'); if (!notes.length || this.modHere(s)) return null;
+    for (const n of notes) this.heard(s, n, true);
+    return { hookSpecificOutput: { hookEventName: hook, additionalContext: `${FROM_YOU}\n\n${notes.map(n => n.give || n.text).join('\n\n')}` } };
+  }
+
+  heard(s, note, midTurn = false) { if (note.status === 'heard') return; note.status = 'heard'; this.request(s, note.text, midTurn, note.pics); s.agents.main.status = 'thinking'; }
+
+  /** The mod says what became of a note. Claude Code refuses them after you press Esc, until you next type something there. */
+  confirm(id, { note: noteId, ok, why }) {
+    const s = this.sessions.get(id), note = s?.notes?.find(n => n.id === noteId); if (!note || note.status !== 'handed') return;
+    if (ok) this.heard(s, note, !isFree(s.agents.main)); else { note.status = 'waiting'; const ear = this.ears.get(id); if (/stopped|removed from the queue/.test(why || '')) ear.stopped = true; else ear.dropped = true; }
+    this.passOn(s); this.changed(s);
+  }
+
+  /** When a message you send now would reach Claude. */
+  talk(s) {
+    const main = s.agents.main, ear = this.ears.get(s.id), awake = ear && !ear.stopped && (this.modHere(s) || ear.hook);
+    return { when: s.ended ? 'closed' : s.scripted ? 'script' : s.demo ? 'now' : main.status === 'needs-you' ? 'you' : !isFree(main) ? 'step' : awake ? 'now' : 'later', notes: (s.notes || []).slice(-3).map(({ id, text, t, status }) => ({ id, text: clean(text, 400), t, status })) };
+  }
+
+  // ---------------------------------------------------------------- your limits
+
+  /** How much of your limits you have used. The mod reports this, and running into a limit tells us too. */
+  measure(limits) {
+    let news = false;
+    for (const l of [].concat(limits || [])) if (/^(five_hour|seven_day)$/.test(l?.kind) && Number.isFinite(l.percentUsed)) { this.usage[l.kind] = { used: Math.max(0, Math.min(100, l.percentUsed)), resets: Date.parse(l.resetsAt) || null, at: Date.now() }; news = true; }
+    if (news) this.emit('usage', this.usage);
+  }
+
+  spent(limit, why) {
+    const kind = /week|seven|7-day/i.test(why) ? 'seven_day' : 'five_hour', t = nextTime(limit.until), sane = t && (kind === 'seven_day' || t - Date.now() < 5.5 * 60 * MIN);
+    this.measure([{ kind, percentUsed: 100, resetsAt: sane ? new Date(t).toISOString() : null }]);
+  }
+
+  // ---------------------------------------------------------------- more events
 
   onMessageDisplay(s, ev) {
     const main = s.agents.main;
     if (main.live.msg !== ev.message_id) { main.live.msg = ev.message_id; main.live.text = ''; }
     main.live.text = ((main.live.text || '') + (ev.delta || '')).slice(-4000);
-    main.saying = clean(main.live.text, 600);
+    main.saying = clean(plain(main.live.text), 600);
   }
 
   onPreToolUse(s, ev) {
-    const a = this.agent(s, ev); const d = describe(ev.tool_name, ev.tool_input, s.root);
+    const a = this.agent(s, ev); const d = this.words(s, ev);
     const input = ev.tool_input || {};
-    this.wake(s, a);
+    this.wake(s, a); if (a.vague) this.link(s, a);
     (a.live.steps ||= {})[ev.tool_use_id || 'x'] = { ...d, tool: ev.tool_name, t: Date.now() };
     a.status = d.kind === 'ask' ? 'needs-you' : 'working';
     a.ask = d.kind === 'ask' ? { text: d.now, detail: d.detail } : null;
@@ -229,6 +358,7 @@ export class Office extends EventEmitter {
   onPostToolUse(s, ev) {
     const a = this.agent(s, ev); const out = ev.tool_response; const input = ev.tool_input || {};
     const step = this.endStep(s, a, ev, true);
+    this.shots?.take(s, a.id, ev, step.t, step.did).then(kept => { if (kept.length) this.changed(s); }).catch(() => {});
     switch (ev.tool_name) {
       case 'Agent': case 'Task': {
         const id = out?.agentId;
@@ -273,7 +403,7 @@ export class Office extends EventEmitter {
   onPostToolUseFailure(s, ev) { this.endStep(s, this.agent(s, ev), ev, false); }
 
   onPermissionRequest(s, ev) {
-    const a = this.agent(s, ev); const d = describe(ev.tool_name, ev.tool_input, s.root);
+    const a = this.agent(s, ev); const d = this.words(s, ev);
     a.status = 'needs-you';
     a.ask = d.kind === 'ask' ? { text: d.now, detail: d.detail } : { text: `Can I go ahead? ${d.now}`, detail: d.detail };
     const pending = Object.entries(a.live.steps || {}).reverse().find(([, step]) => step.tool === ev.tool_name && step.detail === d.detail);
@@ -291,10 +421,17 @@ export class Office extends EventEmitter {
     const known = s.agents[ev.agent_id]; const a = this.agent(s, ev);
     if (known && !isOver(known) && known.status !== 'idle' && known.briefed) return;
     a.status = 'thinking'; a.endedAt = null; a.result = '';
-    if (!a.briefed) { a.briefed = true; this.message(s, a.parent, a.id, '', 'brief'); }
+    if (a.briefed) return;
+    a.briefed = true; this.message(s, a.parent, a.id, '', 'brief');
+    if (s.c4.source === 'claude') return { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: `${mapText(s.c4.data)}\nUse it to find your way. If it and the code disagree, trust the code.` } };
   }
 
-  onSubagentStop(s, ev) { this.finish(s, this.agent(s, ev), 'done', ev.last_assistant_message); }
+  onSubagentStop(s, ev) {
+    // Claude Code's own helpers finish without ever having started. They aren't anyone's agent, so they get no desk.
+    if (!s.agents[ev.agent_id] && !this.readMeta(s, { id: ev.agent_id })?.description) return;
+    const a = this.agent(s, ev); if (a.vague) this.link(s, a);
+    this.finish(s, a, 'done', ev.last_assistant_message);
+  }
 
   onTaskCreated(s, ev) { this.task(s, String(ev.task_id), { title: ev.task_subject, desc: ev.task_description, owner: this.find(s, ev.teammate_name)?.id }); }
   onTaskCompleted(s, ev) { this.task(s, String(ev.task_id), { title: ev.task_subject, status: 'done' }); }
@@ -307,15 +444,20 @@ export class Office extends EventEmitter {
     const main = s.agents.main; const running = (ev.background_tasks || []).filter(t => t.type === 'subagent').map(t => t.id);
     // Anyone who isn't on Claude Code's own list of running agents has finished, even if we missed the news.
     if (ev.background_tasks) for (const a of Object.values(s.agents)) if (a.id !== 'main' && !isOver(a) && a.status !== 'idle' && !running.includes(a.id) && Date.now() - a.startedAt > 3000) this.finish(s, a, 'done', '');
-    const busy = this.busy(s);
-    main.live.steps = {}; main.ask = null; main.status = busy.length ? 'waiting' : 'idle';
-    if (ev.last_assistant_message) { main.saying = clean(ev.last_assistant_message, 600); main.result = clean(ev.last_assistant_message, 4000); this.message(s, 'main', 'you', ev.last_assistant_message, 'reply'); }
+    const busy = this.busy(s), hold = !busy.length && !ev.stop_hook_active && !s.mapAsked && ev.permission_mode !== 'plan' && this.needsMap(s); // plan mode can't write files
+    main.live.steps = {}; main.ask = null; main.status = busy.length ? 'waiting' : hold ? 'thinking' : 'idle';
+    if (ev.last_assistant_message) { main.saying = clean(plain(ev.last_assistant_message), 600); main.result = clean(plain(ev.last_assistant_message), 4000); this.message(s, 'main', 'you', ev.last_assistant_message, 'reply'); }
+    this.hear(s, main);
+    if (hold) { s.mapAsked = true; return { decision: 'block', reason: MAP_FIRST }; } // asked once per session, never twice
     if (!busy.length) this.closeRequest(s, 'done');
   }
 
   onStopFailure(s, ev) {
-    const main = s.agents.main; main.live.steps = {}; main.status = 'failed';
-    main.ask = { text: 'Stopped by an error', detail: clean(ev.last_assistant_message || ev.error_details || ev.error, 300) };
+    const why = clean(ev.last_assistant_message || ev.error_details || ev.error, 300), limit = outOfTokens([ev.last_assistant_message, ev.error_details, ev.error].filter(Boolean).join(' · '));
+    if (ev.agent_id) { const a = s.agents[ev.agent_id]; if (a && !isOver(a)) this.finish(s, a, 'failed', why); return; } // an agent's trouble, not Claude's
+    if (limit) this.spent(limit, why);
+    const main = s.agents.main; main.live.steps = {}; main.status = 'failed'; main.limit = limit; main.endedAt = Date.now();
+    main.ask = { text: limit ? 'Out of tokens' : 'Stopped by an error', detail: why };
   }
 
   onInterrupt(s) { const main = s.agents.main; main.live.steps = {}; main.ask = null; main.status = 'idle'; this.closeRequest(s, 'stopped', 'You stopped this one'); }
@@ -329,7 +471,7 @@ export class Office extends EventEmitter {
   // ---------------------------------------------------------------- helpers
 
   busy(s) { return Object.values(s.agents).filter(a => a.id !== 'main' && !isOver(a) && a.status !== 'idle'); }
-  find(s, name) { return name && (s.agents[name] || Object.values(s.agents).find(a => same(a.name) === same(name))); }
+  find(s, name) { return name && (s.agents[name] || [...Object.values(s.agents), ...s.past].find(a => a.id === name || same(a.name) === same(name))); }
 
   wake(s, a) {
     if (isOver(a) || a.status === 'idle') { a.endedAt = null; a.result = ''; }
@@ -342,7 +484,7 @@ export class Office extends EventEmitter {
   }
 
   endStep(s, a, ev, ok) {
-    const key = ev.tool_use_id || 'x'; const step = a.live.steps?.[key] || { ...describe(ev.tool_name, ev.tool_input, s.root), t: Date.now() - (ev.duration_ms || 0) };
+    const key = ev.tool_use_id || 'x'; const step = a.live.steps?.[key] || { ...this.words(s, ev), t: Date.now() - (ev.duration_ms || 0) };
     if (a.live.steps) delete a.live.steps[key];
     a.steps.push({ text: step.did, kind: step.kind, ok, err: ok ? '' : oneLine(ev.error, 160), t: Date.now(), ms: ev.duration_ms ?? Date.now() - step.t });
     if (a.steps.length > 40) a.steps.shift();
@@ -356,7 +498,9 @@ export class Office extends EventEmitter {
     if (a.id === 'main') return;
     clearTimeout(a.live.timer);
     a.status = status; a.endedAt = Date.now(); a.live.steps = {}; a.ask = null;
-    if (result) a.result = clean(result, 4000);
+    if (result) a.result = clean(plain(result), 4000);
+    a.limit = outOfTokens(a.result); if (a.limit && /^(you['’]ve (hit|reached) your|claude (ai )?usage limit|api error|agent terminated early)/i.test(a.result)) status = a.status = 'failed'; // it stopped, whatever the news said
+    if (a.limit && status === 'failed') this.spent(a.limit, a.result);
     this.message(s, a.id, a.parent, a.result || (status === 'done' ? 'Finished.' : 'Stopped.'), status === 'done' ? 'report' : 'stopped');
   }
 
@@ -376,7 +520,8 @@ export class Office extends EventEmitter {
     const now = Date.now();
     for (const s of this.sessions.values()) {
       for (const a of Object.values(s.agents)) if (a.id !== 'main' && isOver(a) && now - a.endedAt > 10 * MIN) { this.retire(s, a); this.changed(s); }
-      if ((s.ended && now - s.endedAt > 30 * MIN) || now - s.seenAt > 12 * 60 * MIN) { this.sessions.delete(s.id); this.emit('gone', s.id); this.save(); continue; }
+      for (const n of s.notes || []) if (n.status === 'handed' && now - n.at > 20_000 && isFree(s.agents.main)) { n.status = 'waiting'; const ear = this.ears.get(s.id); if (ear && n.by === 'mod') ear.dropped = true; this.passOn(s); this.changed(s); } // nothing came of it, so try another way
+      if ((s.ended && now - s.endedAt > 30 * MIN) || now - s.seenAt > 12 * 60 * MIN) { this.forget(s); continue; }
       if (now - s.seenAt < 10 * MIN) {
         const stamp = c4Stamp(s.root);
         if (stamp !== s.c4.stamp || (s.resketch && s.c4.source === 'sketch' && now - (s.sketchedAt || 0) > 20_000)) { s.c4 = loadC4(s.root); s.resketch = false; s.sketchedAt = now; this.changed(s); }
@@ -389,9 +534,10 @@ export class Office extends EventEmitter {
   viewAgent(a, s) {
     const steps = Object.values(a.live.steps || {}).sort((x, y) => y.t - x.t); const now = steps[0];
     const kind = a.status === 'needs-you' ? 'ask' : now?.kind || (a.status === 'thinking' ? 'think' : a.steps.at(-1)?.kind) || 'think';
-    const label = { done: 'Finished', failed: 'Stopped', idle: a.id === 'main' ? 'Waiting for your next request' : 'On a break', waiting: 'Waiting for the team', 'needs-you': 'Needs you' }[a.status] || ACTIVITY[kind];
+    const limit = a.status === 'failed' ? a.limit || null : null;
+    const label = limit ? 'Out of tokens' : { done: 'Finished', failed: 'Stopped', idle: a.id === 'main' ? 'Waiting for your next request' : 'On a break', waiting: 'Waiting for the team', 'needs-you': 'Needs you' }[a.status] || ACTIVITY[kind];
     return {
-      id: a.id, name: a.name, type: a.type, role: a.role, dept: a.dept, desk: a.desk, parent: a.parent, job: a.job, prompt: a.prompt, status: a.status, label, kind,
+      id: a.id, name: a.name, type: a.type, role: a.role, dept: a.dept, desk: a.desk, limit, parent: a.parent, job: a.job, tags: a.tags || [], prompt: a.prompt, status: a.status, label, kind,
       now: now ? { text: now.now, detail: now.detail, t: now.t, more: steps.length - 1 } : null,
       ask: a.ask, saying: a.saying, steps: a.steps.slice(-20).reverse(), files: a.files, model: a.model, startedAt: a.startedAt, endedAt: a.endedAt, result: a.result, count: a.count,
       team: a.id === 'main' ? this.busy(s).length : 0,
@@ -410,13 +556,13 @@ export class Office extends EventEmitter {
     }
     for (const a of everyone) if (!claimed.has(a.id)) {
       const where = isOver(a) ? 'done' : a.status === 'needs-you' ? 'you' : 'doing';
-      col[where].push({ id: `a${a.id}`, title: a.job, who: a.id, kind: 'job', t: a.endedAt || a.startedAt, bad: a.status === 'failed', note: where === 'done' ? oneLine(a.result, 90) : noteFor(a) });
+      col[where].push({ id: `a${a.id}`, title: a.job, who: a.id, kind: 'job', t: a.endedAt || a.startedAt, bad: a.status === 'failed', note: where !== 'done' ? noteFor(a) : a.status === 'failed' && a.limit ? `Ran out of tokens${a.limit.until ? `, back at ${a.limit.until}` : ''}` : oneLine(a.result, 90) });
     }
     const main = s.agents.main; const total = tasks.length; const done = tasks.filter(t => t.status === 'done').length;
     for (const r of s.requests) {
       const where = r.status !== 'doing' ? 'done' : main.status === 'needs-you' ? 'you' : 'doing';
       const note = where === 'done' ? r.why || '' : main.status === 'waiting' ? 'Waiting for the team' : noteFor(main);
-      col[where].push({ id: r.id, title: oneLine(r.text, 140), who: 'main', kind: 'request', t: r.endedAt || r.t, bad: r.status === 'stopped', note: total && where !== 'done' ? `${done} of ${total} cards done. ${note || ''}`.trim() : note });
+      col[where].push({ id: r.id, title: oneLine(r.text, 140), tags: r.tags || [], who: 'main', kind: 'request', t: r.endedAt || r.t, bad: r.status === 'stopped', note: total && where !== 'done' ? `${done} of ${total} cards done. ${note || ''}`.trim() : note });
     }
     for (const c of Object.values(col)) c.sort((a, b) => b.t - a.t);
     const rank = { request: 0, task: 1, job: 2 }; col.doing.sort((a, b) => rank[a.kind] - rank[b.kind] || b.t - a.t);
@@ -435,6 +581,8 @@ export class Office extends EventEmitter {
       agents: all.filter(a => a.id !== 'main').map(a => this.viewAgent(a, s)),
       past: s.past.map(a => ({ id: a.id, name: a.name, role: a.role, dept: a.dept, job: a.job, status: a.status, startedAt: a.startedAt, endedAt: a.endedAt, result: a.result, count: a.count, files: a.files, steps: a.steps.slice(-20).reverse(), prompt: a.prompt, model: a.model })),
       board: this.board(s),
+      letters: this.letters.count(s), talk: this.talk(s),
+      shots: (s.shots || []).slice().reverse().map(x => ({ ...x, url: `/shots/${folderName(s.id)}/${x.file}` })),
       messages: s.messages.slice(-40).map(m => m.kind === 'brief' ? { ...m, text: names[m.to]?.job || '', full: names[m.to]?.prompt || '' } : m),
       c4: { source: s.c4.source, problems: s.c4.problems, data: s.c4.data, live: liveBoxes(s.c4.data, all.filter(a => a.touch && now - a.touch.t < 90_000 && !isOver(a)).map(a => ({ id: a.id, file: a.touch.file }))) },
     };
@@ -444,20 +592,19 @@ export class Office extends EventEmitter {
 
   // ---------------------------------------------------------------- remembering across restarts
 
-  save() {
-    if (!this.saveFile || this.saving) return;
-    this.saving = setTimeout(() => {
-      this.saving = null;
-      const data = [...this.sessions.values()].filter(s => !s.demo).map(s => ({ ...s, agents: Object.fromEntries(Object.entries(s.agents).map(([k, a]) => [k, { ...a, live: {} }])), past: s.past.map(a => ({ ...a, live: {} })) }));
-      try { fs.mkdirSync(path.dirname(this.saveFile), { recursive: true }); fs.writeFileSync(this.saveFile, JSON.stringify(data)); } catch { /* the office still works without a memory */ }
-    }, 1500);
-    this.saving.unref?.();
+  save() { if (this.saveFile) this.saving ||= setTimeout(() => this.saveNow(), 1500).unref(); }
+
+  saveNow() {
+    if (!this.saveFile) return;
+    clearTimeout(this.saving); this.saving = null;
+    const data = [...this.sessions.values()].filter(s => !s.demo).map(s => ({ ...s, agents: Object.fromEntries(Object.entries(s.agents).map(([k, a]) => [k, { ...a, live: {} }])), past: s.past.map(a => ({ ...a, live: {} })) }));
+    try { fs.mkdirSync(path.dirname(this.saveFile), { recursive: true }); fs.writeFileSync(this.saveFile, JSON.stringify(data)); } catch { /* the office still works without a memory */ }
   }
 
   load() {
     if (!this.saveFile) return;
     try {
-      for (const s of JSON.parse(fs.readFileSync(this.saveFile, 'utf8'))) if (Date.now() - s.seenAt < 6 * 60 * MIN) this.sessions.set(s.id, s);
+      for (const s of JSON.parse(fs.readFileSync(this.saveFile, 'utf8'))) if (Date.now() - s.seenAt < 6 * 60 * MIN) this.sessions.set(s.id, tidy(s));
     } catch { /* first run */ }
   }
 }

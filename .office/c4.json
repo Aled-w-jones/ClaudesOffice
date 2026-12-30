@@ -1,0 +1,228 @@
+{
+  "name": "Claude's Office",
+  "context": {
+    "nodes": [
+      {
+        "id": "you",
+        "kind": "person",
+        "name": "You",
+        "desc": "Walk round and review"
+      },
+      {
+        "id": "office",
+        "kind": "system",
+        "name": "Claude's Office",
+        "desc": "Shows sessions at work",
+        "paths": [
+          ""
+        ]
+      },
+      {
+        "id": "cc",
+        "kind": "external",
+        "name": "Claude Code",
+        "desc": "Sessions on this computer"
+      }
+    ],
+    "links": [
+      {
+        "from": "you",
+        "to": "office",
+        "label": "looks round"
+      },
+      {
+        "from": "cc",
+        "to": "office",
+        "label": "reports each step"
+      }
+    ]
+  },
+  "containers": {
+    "nodes": [
+      {
+        "id": "hooks",
+        "kind": "container",
+        "name": "Hooks",
+        "tech": "Claude Code plugin",
+        "desc": "Report every step",
+        "paths": [
+          "hooks",
+          ".claude-plugin"
+        ]
+      },
+      {
+        "id": "skill",
+        "kind": "container",
+        "name": "C4 skill",
+        "tech": "Markdown",
+        "desc": "How to draw the map",
+        "paths": [
+          "skills"
+        ]
+      },
+      {
+        "id": "cli",
+        "kind": "container",
+        "name": "Commands",
+        "tech": "Node.js",
+        "desc": "Hook in, open, stop",
+        "paths": [
+          "office.mjs"
+        ]
+      },
+      {
+        "id": "server",
+        "kind": "container",
+        "name": "Office server",
+        "tech": "Node.js",
+        "desc": "Turns events into floors",
+        "paths": [
+          "server"
+        ]
+      },
+      {
+        "id": "web",
+        "kind": "container",
+        "name": "3D office",
+        "tech": "three.js",
+        "desc": "What you walk round",
+        "paths": [
+          "web"
+        ]
+      },
+      {
+        "id": "mod",
+        "kind": "container",
+        "name": "Office link mod",
+        "tech": "Claude Code mod",
+        "desc": "Your words and limits",
+        "paths": [
+          "mods"
+        ]
+      }
+    ],
+    "links": [
+      {
+        "from": "hooks",
+        "to": "server",
+        "label": "sends events"
+      },
+      {
+        "from": "cli",
+        "to": "server",
+        "label": "starts and stops"
+      },
+      {
+        "from": "server",
+        "to": "web",
+        "label": "live updates"
+      },
+      {
+        "from": "mod",
+        "to": "server",
+        "label": "passes both on"
+      }
+    ]
+  },
+  "components": {
+    "of": "Office server",
+    "nodes": [
+      {
+        "id": "front",
+        "kind": "component",
+        "name": "Server",
+        "desc": "Hooks in, updates out",
+        "paths": [
+          "server/server.mjs",
+          "server/boot.mjs"
+        ]
+      },
+      {
+        "id": "state",
+        "kind": "component",
+        "name": "State",
+        "desc": "Who is doing what",
+        "paths": [
+          "server/state.mjs"
+        ]
+      },
+      {
+        "id": "words",
+        "kind": "component",
+        "name": "Plain words",
+        "desc": "Names steps, hides secrets",
+        "paths": [
+          "server/describe.mjs"
+        ]
+      },
+      {
+        "id": "map",
+        "kind": "component",
+        "name": "C4 maps",
+        "desc": "Reads, checks, sketches",
+        "paths": [
+          "server/c4.mjs"
+        ]
+      },
+      {
+        "id": "shots",
+        "kind": "component",
+        "name": "Screenshots",
+        "desc": "Finds and keeps pictures",
+        "paths": [
+          "server/shots.mjs"
+        ]
+      },
+      {
+        "id": "letters",
+        "kind": "component",
+        "name": "Agent messages",
+        "desc": "Reads Claude's own log",
+        "paths": [
+          "server/letters.mjs"
+        ]
+      },
+      {
+        "id": "demo",
+        "kind": "component",
+        "name": "Demo",
+        "desc": "The pretend session",
+        "paths": [
+          "server/demo.mjs"
+        ]
+      }
+    ],
+    "links": [
+      {
+        "from": "front",
+        "to": "state",
+        "label": "hands on events"
+      },
+      {
+        "from": "demo",
+        "to": "state",
+        "label": "pretends"
+      },
+      {
+        "from": "state",
+        "to": "words",
+        "label": "describes steps"
+      },
+      {
+        "from": "state",
+        "to": "map",
+        "label": "loads maps"
+      },
+      {
+        "from": "state",
+        "to": "shots",
+        "label": "keeps pictures"
+      },
+      {
+        "from": "state",
+        "to": "letters",
+        "label": "catches up"
+      }
+    ]
+  }
+}

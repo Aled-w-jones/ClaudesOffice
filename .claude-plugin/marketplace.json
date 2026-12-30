@@ -6,6 +6,11 @@
       "name": "claudes-office",
       "source": "./",
       "description": "Watch your Claude Code sessions at work in a 3D office."
+    },
+    {
+      "name": "office-link",
+      "source": "./mods/office-link",
+      "description": "Your own words from the speech bubble, and your usage limits on the clock."
     }
   ]
 }

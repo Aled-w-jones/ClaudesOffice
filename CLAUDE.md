@@ -7,7 +7,8 @@ A 3D office that shows the user what their Claude Code sessions are doing, live.
 1. If all you have is a git URL, clone it somewhere permanent first. The plugin runs from this folder, so a temporary folder would break it later.
 2. From this folder, run `node office.mjs hook-in`. It needs Node 18.17 or newer. It installs the plugin for this user, opens the office at http://localhost:4777 and is safe to run twice.
 3. This session is hooked in from then on, and so is every later session on this computer. If nothing appears after your next step, ask the user to type `/reload-plugins`.
-4. Ask the user once whether they want your task list switched on, because it fills the Kanban's To do column. Newer models have it off, and it uses some extra tokens. If they say yes, run `node office.mjs tasks on`. It edits `~/.claude/settings.json`, keeps a backup beside it, and applies to new sessions.
+4. Draw a first C4 map of the project you are working in (not this folder), unless it already has `.office/c4.json`. The user has made this part of hooking in, because every agent you start is given the map. Use the "First map" part of the `claudes-office:c4` skill, or read `skills/c4/SKILL.md` here if the skill isn't loaded yet. About five tool calls is enough.
+5. Ask the user once whether they want your task list switched on, because it fills the Kanban's To do column. Newer models have it off, and it uses some extra tokens. If they say yes, run `node office.mjs tasks on`. It edits `~/.claude/settings.json`, keeps a backup beside it, and applies to new sessions.
 
 After that, carry on with the user's work. The hooks do the reporting, so don't describe your steps for the office's benefit.
 
@@ -15,7 +16,7 @@ After that, carry on with the user's work. The hooks do the reporting, so don't 
 - When you start agents, give each a short, specific description. It becomes the job title on that agent's desk and decides its department.
 - For the C4 whiteboards, use the `claudes-office:c4` skill. It writes `.office/c4.json` in the project being worked on, not here.
 
-This only works for sessions on the user's own computer. A cloud session can't reach it.
+This only works for sessions on the user's own computer. If you are running in the cloud, even in the desktop app, don't install anything. Tell the user to open a terminal in this folder on their computer and run `node office.mjs hook-in`, and that your own session won't appear.
 
 ## If the user asks you to change the office
 
@@ -23,17 +24,25 @@ This only works for sessions on the user's own computer. A cloud session can't r
 | --- | --- |
 | `hooks/hooks.json` | Which events are reported, and the one place the port is set |
 | `hooks/wake.mjs` | Runs at session start and before each prompt. Opens the office if it's closed |
+| `hooks/listen.mjs` | Waits in the background while Claude is idle, so a message from the speech bubble can wake him |
+| `mods/office-link/` | A mod that passes on the user's words and usage limits. A separate plugin: README.md says how to switch it on |
 | `server/state.mjs` | Turns events into sessions, agents, cards and messages |
 | `server/describe.mjs` | Turns a tool call into plain words, hides secrets, picks departments |
 | `server/c4.mjs` | Reads and checks `.office/c4.json`, or sketches one from folders |
+| `server/shots.mjs` | Spots screenshots in what an agent opened or made, and keeps copies for the wall. Also keeps the ones the user adds to a message |
+| `server/letters.mjs` | Reads what Claude told you, itself and its agents from the session's transcript |
 | `server/demo.mjs` | The pretend session |
 | `web/world.js` | The building, desks and board positions |
 | `web/crew.js` | The balls, their papers and the letters |
-| `web/draw.js` | Everything drawn on papers and boards |
+| `web/pastimes.js` | What people do when they aren't working: begging for tokens, phones, face masks, cold drinks |
+| `web/draw.js` | Everything drawn on papers, boards, the speech bubble and the usage clock |
+| `web/layout.js` | Where boxes and lines go on the C4 boards |
+| `web/talk.js` | The box you type to Claude in, with any screenshots, and the subtitles |
 | `web/panel.js`, `web/walk.js`, `web/main.js` | Corner card and reader, controls, and the loop that ties it together |
 
 - There is no build step and there are no dependencies. Keep it that way: `web/vendor/three.min.js` is the whole of three.js in one file.
-- Changes in `web/` show up after a browser refresh. After changing `server/`, run `node office.mjs stop`, then `node office.mjs`.
-- A hook must never block or slow a session. `wake.mjs` always exits 0, and the server answers at once.
+- Changes in `web/` show up after a browser refresh. After changing `server/` or `hooks/`, raise the version in `.claude-plugin/plugin.json`: the next prompt in any session swaps the running office for the new one, and open pages reload. Sessions that are already open only notice new hooks after `/reload-plugins`. While you work on it, `node office.mjs stop` then `node office.mjs` does the same.
+- A hook must never slow a session. `wake.mjs` always exits 0, and the server answers at once. The one time the office holds a session back is `onStop` in `server/state.mjs`, once, for the first C4 map. It leaves scripts (`claude -p`) alone, because holding one back would replace its answer. A turn also carries on if the user typed something in the speech bubble that Claude hasn't seen yet.
+- What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user.
 - Text from sessions is untrusted. Draw it on a canvas or add it with `textContent`, never as HTML.
 - Run `npm test` after changing anything in `server/`. Use `node office.mjs demo` to see a busy floor without spending tokens.

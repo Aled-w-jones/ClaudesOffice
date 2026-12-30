@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { oneLine } from './describe.mjs';
 
 export const C4_FILE = '.office/c4.json';
 export const LEVELS = ['context', 'containers', 'components'];
@@ -27,6 +28,25 @@ export function projectRoot(cwd) {
     dir = up;
   }
   return path.resolve(cwd || '.');
+}
+
+const MANIFEST = /^(\.git|package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|composer\.json|Gemfile|CMakeLists\.txt|deno\.json|pubspec\.yaml|index\.html|.*\.(sln|slnx|csproj|fsproj))$/i;
+
+/** Whether a folder is one project with some code in it, so worth a map. A folder full of projects, or your home folder, isn't. */
+export function isProject(root) {
+  if (path.resolve(root).toLowerCase() === path.resolve(os.homedir()).toLowerCase()) return false;
+  try { if (!fs.readdirSync(root).some(f => MANIFEST.test(f))) return false; } catch { return false; }
+  return Object.entries(survey(root).langs).filter(([k]) => !/^(Docs|Data|Config)$/.test(k)).reduce((n, [, v]) => n + v, 0) >= 3;
+}
+
+/** The map in a few lines of words, for a session or agent that is about to start. */
+export function mapText(c4) {
+  const t = (s, n = 70) => oneLine(s, n), at = n => { const p = [].concat(n.paths ?? []).filter(Boolean).slice(0, 3).join(', '); return p ? ` in ${t(p, 80)}` : ''; };
+  const box = n => `- ${t(n.name, 40)}${n.tech ? ` [${t(n.tech, 30)}]` : ''}${at(n)}${n.desc ? `: ${t(n.desc)}` : ''}`;
+  const links = (L, names = Object.fromEntries((L?.nodes || []).map(n => [n.id, t(n.name, 40)]))) => (L?.links || []).slice(0, 14).map(l => `${names[l.from]} -> ${names[l.to]}${l.label ? ` (${t(l.label, 30)})` : ''}`).join('; ');
+  const inside = c4.components?.nodes || [], outside = (c4.context?.nodes || []).filter(n => n.kind === 'external');
+  return [`C4 map of ${t(c4.name, 60)}, from ${C4_FILE}:`, ...(c4.containers?.nodes || []).slice(0, 12).map(box), links(c4.containers) && `Links: ${links(c4.containers)}`,
+    inside.length && `Inside ${t(c4.components.of || 'the main part', 40)}: ${inside.slice(0, 12).map(n => t(n.name, 40) + at(n)).join('; ')}`, outside.length && `Outside systems: ${outside.map(n => t(n.name, 40)).join(', ')}`].filter(Boolean).join('\n').slice(0, 1800);
 }
 
 /** @returns {string[]} problems a person (or Claude) can fix */
