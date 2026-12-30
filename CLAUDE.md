@@ -33,6 +33,9 @@ This only works for sessions on the user's own computer. If you are running in t
 | `server/letters.mjs` | Reads what Claude told you, itself and its agents from the session's transcript |
 | `server/demo.mjs` | The pretend session |
 | `web/world.js` | The building, desks and board positions |
+| `web/theme.js` | The list of themes and which one is on. The button by the door goes to the next. Everything that looks different asks `is('dungeon')` |
+| `web/dungeon.js` | The medieval dungeon's stone, torches, candles, barrels and cages, and where finished agents stand in them |
+| `web/costumes.js` | The dungeon's potato sacks and chains, and Claude's robe, beard and crown of fire |
 | `web/crew.js` | The balls, their papers and the letters |
 | `web/pastimes.js` | What people do when they aren't working: begging for tokens, phones, face masks, cold drinks |
 | `web/draw.js` | Everything drawn on papers, boards, the speech bubble and the usage clock |
