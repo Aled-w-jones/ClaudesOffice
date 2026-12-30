@@ -1,7 +1,7 @@
 // Puts it together: listens to the office feed, keeps the 3D floor in step with it, and runs the frame loop.
 import * as THREE from './vendor/three.min.js';
 import { Letter, Person, STAGE_TOP } from './crew.js';
-import { chalkDust, drawC4, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
+import { chalkDust, drawC4, drawPlate, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
 import { Panel } from './panel.js';
 import { Talk } from './talk.js';
 import { is, turnTo, upNext } from './theme.js';
@@ -21,7 +21,7 @@ try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerP
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 400);
 /** Puts up the building in whichever theme is on. */
-function build() { const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
+function build() { const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : is('fab') ? '#c3ced3' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
 let world = build();
 if (renderer) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
 
@@ -139,7 +139,7 @@ const order = Object.keys(JOBS);
 function paintOneBoard() {
   for (let i = 0; i < order.length; i++) {
     const id = order.shift(); order.push(id); const [key, draw] = JOBS[id], k = JSON.stringify(key(current));
-    if (boardKeys[id] !== k) { boardKeys[id] = k; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => { draw(c, W, H, current); if (is('dungeon') && id !== 'sign' && id !== 'shots') chalkDust(c, W, H); }); return; }
+    if (boardKeys[id] !== k) { boardKeys[id] = k; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => { draw(c, W, H, current); if (is('dungeon') && id !== 'sign' && id !== 'shots') chalkDust(c, W, H); }); if (id === 'sign') world.plate?.paint((c, W, H) => drawPlate(c, W, H, current)); return; }
   }
 }
 
@@ -184,6 +184,7 @@ renderer?.setAnimationLoop(now => {
     }
     paintOneBoard();
   }
+  world.shop?.frame(dt, calm.matches);
   for (const c of world.cages) c.swing([...people.values()].some(p => p.path.length && Math.hypot(p.at.x - c.gate.x, p.at.z - c.gate.z) < 2.6) ? 1 : 0, dt);
   for (let i = letters.length - 1; i >= 0; i--) if (letters[i].frame(dt)) letters.splice(i, 1);
   renderer.render(scene, camera);
