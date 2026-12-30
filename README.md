@@ -8,6 +8,8 @@ Walk round a 3D office and see what every Claude Code session on your computer i
 - **The clock above the door** shows how much of your 5-hour limit has gone. It needs [the mod](#4-switch-on-the-mod).
 - **Each session** gets its own floor.
 
+This is an unofficial project. It isn't made or endorsed by Anthropic.
+
 # Setting it up for the first time
 
 It takes a few minutes, and you only do it once on each computer.
@@ -157,3 +159,7 @@ The map is saved as `.office/c4.json` in that project. Claude and every agent it
 - Reporting uses no model tokens. The plugin adds a short note and the project's map, a few hundred tokens, to the start of each session, and gives the map to each agent.
 - Cloud sessions can't reach your computer, so they don't appear. That means claude.ai/code, and chats in the Claude app that run on Anthropic's servers.
 - If port 4777 is taken, replace it everywhere in `hooks/hooks.json`, and in `mods/office-link/hooks/register.js` if you use the mod.
+
+## Licence
+
+[MIT](LICENSE). The bundled [three.js](web/vendor/three-LICENSE.txt) and [fonts](web/fonts/LICENSES.txt) come with their own licences.

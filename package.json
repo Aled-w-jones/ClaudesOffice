@@ -1,6 +1,7 @@
 {
   "name": "claudes-office",
   "version": "1.4.1",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Watch your Claude Code sessions at work in a 3D office.",
