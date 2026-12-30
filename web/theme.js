@@ -5,7 +5,7 @@ export const THEMES = [
   { id: 'default', name: 'Default', about: 'The bright office, with plants, sofas and a view of the city.', look: ['#2f6a69', '#d3b98f', '#fcfefe', '#f1e3c8', '#f2b632'] },
   { id: 'dungeon', name: 'Medieval dungeon', about: 'Stone walls, torches and chalk on slate. Finished agents wait in cages.', look: ['#4d4957', '#2e2a36', '#2d2042', '#6b4424', '#ff8a2a'] },
   { id: 'fab', name: 'Fab shop', about: 'Steel benches, boiler suits and welding. Finished agents do some metalwork.', look: ['#8b9599', '#a3a8aa', '#fcfefe', '#59646b', '#f0b41e'] },
-  { id: 'gaming', name: 'Gaming den', about: 'Dark mode, with a soft green glow on the desks, headsets and screens.', look: ['#151a17', '#0c0f0d', '#0f1411', '#1e2520', '#44d62c'] },
+  { id: 'gaming', name: 'Gaming den', about: 'Dark mode, with a soft green glow on the desks, headsets and screens.', look: ['#151a17', '#0c0f0d', '#0f1411', '#1e2520', '#58a34c'] },
 ];
 
 let now = THEMES[0];
