@@ -1,5 +1,6 @@
 {
   "name": "office-link",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Hands Claude what you type in his speech bubble in Claude's Office as your own words, and tells the office how much of your usage limits is gone."
 }
