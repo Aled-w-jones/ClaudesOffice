@@ -10,11 +10,18 @@ export const FONT = {
 export const INK = '#16282d', SOFT = '#5d6f74', LINE = '#c9d3d4', PAPER = '#fdfcf8';
 export const RED = '#c93a28', GREEN = '#23804f', BLUE = '#1f63b5', AMBER = '#f2b632';
 
-/** What the boards are written in: pens on white, or chalk on dark purple slate. */
+/** What the boards are written in: pens on white, chalk on dark purple slate, or light on a dark screen. */
 const PENS = { back: '#fcfefe', ink: INK, soft: SOFT, line: LINE, red: RED, green: GREEN, blue: BLUE, card: '#fff', over: '#f0f4f4', need: '#ffe9a6', thin: '#e6ecec', you: '#dfe9ea', label: 'rgba(252,254,254,.95)', wire: '#8b9da2', lid: '#c3e5d0', note: '#fff1b5' };
 const CHALK = { back: '#2d2042', ink: '#fbf9f4', soft: '#d5cde2', line: 'rgba(251,249,244,.5)', red: '#ffc9bd', green: '#fbf9f4', blue: '#fbf9f4', card: '#382950', over: '#271b39', need: '#6a4a1c', thin: 'rgba(251,249,244,.28)', you: '#574575', label: 'rgba(45,32,66,.95)', wire: '#b9aecb', lid: '#4a3a66', note: '#3b2b54' };
-export const boardColours = () => (is('dungeon') ? CHALK : PENS);
-const on = boardColours, paper = () => (is('dungeon') ? '#f0e2bf' : PAPER);
+const GLOW = { back: '#0f1411', ink: '#e8f1e6', soft: '#9fb09d', line: 'rgba(68,214,44,.3)', red: '#ff8a7a', green: '#5fe048', blue: '#a5ecc4', card: '#18201b', over: '#121814', need: '#473a10', thin: 'rgba(232,241,230,.13)', you: '#2a372e', label: 'rgba(15,20,17,.95)', wire: '#5d7a5c', lid: '#22382a', note: '#1a231d' };
+export const boardColours = () => (is('dungeon') ? CHALK : is('gaming') ? GLOW : PENS);
+const on = boardColours, dark = () => is('dungeon') || is('gaming'); // boards that are dark, so nothing on them can be a pale tint
+
+/** The same for what people hold and read up close: the papers on the desks, and the usage clock. In the gaming den they are screens. */
+const SHEET = { paper: PAPER, ink: INK, soft: SOFT, line: LINE, red: RED, green: GREEN, blue: BLUE, mono: '#33484e', need: '#ffe9a6', needLine: '#dcb84a', needInk: '#7a2417', beg: '#8a5200', quiet: '#dfe9ea', onColour: '#fff', chip: '#e1ecec', chipInk: '#23605f', bar: INK, button: '#23605f', buttonEdge: '#0c2c2d', buttonInk: '#fff', tick: '#a9b9bc', track: '#e1e9e9', blank: '#9aabaf', warn: '#d9940b' };
+const PARCHMENT = { ...SHEET, paper: '#f0e2bf' };
+const SCREEN = { paper: '#101512', ink: '#e8f1e6', soft: '#9fb09d', line: '#2b3a2e', red: '#ff8a7a', green: '#5fe048', blue: '#8cea79', mono: '#c3d3c1', need: '#3a300f', needLine: '#8a6f1c', needInk: '#ffd873', beg: '#ffd873', quiet: '#27322a', onColour: '#0a120a', chip: '#1c2820', chipInk: '#8cea79', bar: '#44d62c', button: '#1f3d1d', buttonEdge: '#44d62c', buttonInk: '#e8f1e6', tick: '#4c5f4e', track: '#1f2a22', blank: '#6f826f', warn: '#f2b632' };
+const sheetColours = () => (is('dungeon') ? PARCHMENT : is('gaming') ? SCREEN : SHEET);
 
 /** Goes over a finished slate, so the writing looks rubbed on rather than printed. */
 let grain = null;
@@ -103,62 +110,65 @@ export function drawFace(c, x, y, r, p, mood = p?.status) {
     c.fillStyle = '#2b3238'; c.beginPath(); c.moveTo(-r * 0.98, -r * 0.3); c.quadraticCurveTo(-r * 1.05, -r * 1.42, 0, -r * 1.5); c.quadraticCurveTo(r * 1.05, -r * 1.42, r * 0.98, -r * 0.3); c.quadraticCurveTo(0, -r * 0.92, -r * 0.98, -r * 0.3); c.fill(); c.fillStyle = '#3f8f64'; c.beginPath(); c.roundRect(-r * 0.42, -r * 1.27, r * 0.84, r * 0.3, r * 0.08); c.fill();
   } else if (is('fab') && p?.dept) { // goggles
     c.fillStyle = '#1a1c1e'; c.fillRect(-r * 0.97, -r * 0.16, r * 1.94, r * 0.14); for (const s of [-1, 1]) { c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.28, 0, 7); c.fillStyle = '#b98f3c'; c.fill(); c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.2, 0, 7); c.fillStyle = '#14432f'; c.fill(); }
+  } else if (is('gaming') && (p?.id === 'main' || p?.dept)) { // a headset, and ears on Claude's
+    if (p.id === 'main') for (const s of [-1, 1]) for (const [color, k] of [['#1a211c', 1], ['#44d62c', 0.52]]) { c.fillStyle = color; c.beginPath(); c.moveTo(s * r * (0.56 - 0.28 * k), -r * (0.94 + 0.05 * (1 - k))); c.lineTo(s * r * (0.62 + 0.06 * k), -r * (1.02 + 0.44 * k)); c.lineTo(s * r * (0.58 + 0.28 * k), -r * (0.76 + 0.2 * (1 - k))); c.fill(); }
+    c.strokeStyle = '#1a211c'; c.lineCap = 'butt'; c.lineWidth = r * 0.17; c.beginPath(); c.arc(0, 0, r * 0.99, Math.PI * 1.03, Math.PI * 1.97); c.stroke(); for (const s of [-1, 1]) { c.fillStyle = '#1a211c'; round(c, s * r * 0.98 - r * 0.17, -r * 0.34, r * 0.34, r * 0.68, r * 0.15); c.fill(); c.fillStyle = '#44d62c'; round(c, s * r * 1.0 - r * 0.06, -r * 0.19, r * 0.12, r * 0.38, r * 0.06); c.fill(); }
   } else if (p?.id === 'main') { c.beginPath(); c.fillStyle = AMBER; const k = r * 0.5, b = -r * 0.82; c.moveTo(-k, b); c.lineTo(-k * 1.1, b - r * 0.5); c.lineTo(-k * 0.5, b - r * 0.22); c.lineTo(0, b - r * 0.62); c.lineTo(k * 0.5, b - r * 0.22); c.lineTo(k * 1.1, b - r * 0.5); c.lineTo(k, b); c.fill(); }
   c.restore();
 }
 
 // ---------------------------------------------------------------- desk papers
 
-const STATUS = {
-  working: ['Working', GREEN, '#fff'], thinking: ['Thinking', '#dfe9ea', INK], 'needs-you': ['Needs you', RED, '#fff'], waiting: ['Waiting for the team', '#dfe9ea', INK],
-  idle: ['Free', '#dfe9ea', INK], done: ['Finished', GREEN, '#fff'], failed: ['Stopped', RED, '#fff'], broke: ['Out of tokens', AMBER, INK],
-};
+const statuses = v => ({
+  working: ['Working', v.green, v.onColour], thinking: ['Thinking', v.quiet, v.ink], 'needs-you': ['Needs you', v.red, v.onColour], waiting: ['Waiting for the team', v.quiet, v.ink],
+  idle: ['Free', v.quiet, v.ink], done: ['Finished', v.green, v.onColour], failed: ['Stopped', v.red, v.onColour], broke: ['Out of tokens', AMBER, INK],
+});
 
 function pill(c, x, y, status, size) {
-  const [text, bg, fg] = STATUS[status] || STATUS.idle; set(c, size, FONT.text, fg, 700); const w = c.measureText(text).width + size * 1.3;
+  const all = statuses(sheetColours()), [text, bg, fg] = all[status] || all.idle; set(c, size, FONT.text, fg, 700); const w = c.measureText(text).width + size * 1.3;
   c.fillStyle = bg; round(c, x - w, y - size * 1.18, w, size * 1.72, size); c.fill(); c.fillStyle = fg; c.fillText(text, x - w + size * 0.65, y);
   return w;
 }
 
 /** A row of tags for what came with your request, such as the file you had open. As many as fit. Returns the y just below them. */
 function chips(c, tags, x, y, w, size) {
-  const pad = size * 0.6, h = size * 1.6, base = y + size * 1.12, end = x + w;
+  const v = sheetColours(), pad = size * 0.6, h = size * 1.6, base = y + size * 1.12, end = x + w;
   for (const [i, t] of tags.entries()) {
-    const left = tags.length - i - 1; set(c, size, FONT.text, SOFT); const kw = c.measureText(t.kind).width + size * 0.4, room = end - x - pad * 2 - kw - (left ? size * 2.6 : 0);
+    const left = tags.length - i - 1; set(c, size, FONT.text, v.soft); const kw = c.measureText(t.kind).width + size * 0.4, room = end - x - pad * 2 - kw - (left ? size * 2.6 : 0);
     if (i && room < size * 5) { c.fillText(`+${left + 1}`, x, base); break; }
     c.font = `700 ${size}px ${FONT.text}`; const label = fit(c, t.label, room), bw = pad * 2 + kw + c.measureText(label).width;
-    c.fillStyle = '#e1ecec'; round(c, x, y, bw, h, size * 0.45); c.fill();
-    c.fillStyle = '#23605f'; c.fillText(label, x + pad + kw, base); set(c, size, FONT.text, SOFT); c.fillText(t.kind, x + pad, base); x += bw + size * 0.5;
+    c.fillStyle = v.chip; round(c, x, y, bw, h, size * 0.45); c.fill();
+    c.fillStyle = v.chipInk; c.fillText(label, x + pad + kw, base); set(c, size, FONT.text, v.soft); c.fillText(t.kind, x + pad, base); x += bw + size * 0.5;
   }
   return y + h;
 }
 
 function step(c, st, x, y, w, size) {
-  set(c, size, FONT.text, st.ok ? GREEN : RED, 700); c.fillText(st.ok ? '✓' : '✕', x, y);
-  c.fillStyle = st.ok ? SOFT : RED; c.font = `${size}px ${FONT.text}`; c.fillText(fit(c, st.ok ? st.text : `${st.text}: ${st.err || 'it failed'}`, w - size * 1.4), x + size * 1.4, y);
+  const v = sheetColours(); set(c, size, FONT.text, st.ok ? v.green : v.red, 700); c.fillText(st.ok ? '✓' : '✕', x, y);
+  c.fillStyle = st.ok ? v.soft : v.red; c.font = `${size}px ${FONT.text}`; c.fillText(fit(c, st.ok ? st.text : `${st.text}: ${st.err || 'it failed'}`, w - size * 1.4), x + size * 1.4, y);
 }
 
 /** The big sheet on a desk. `k` scales the type: Claude's own sheet is larger. Returns where its buttons are, so a click can find them. */
 export function drawPaper(c, W, H, p, floor) {
-  const main = p.id === 'main', k = main ? 1.36 : 1.08, m = 54 * k, w = W - m * 2, need = p.status === 'needs-you', now = Date.now();
-  c.fillStyle = need ? '#ffe9a6' : paper(); c.fillRect(0, 0, W, H);
-  c.fillStyle = main ? INK : colorOf(p); c.fillRect(0, 0, W, 18 * k);
+  const v = sheetColours(), main = p.id === 'main', k = main ? 1.36 : 1.08, m = 54 * k, w = W - m * 2, need = p.status === 'needs-you', now = Date.now();
+  c.fillStyle = need ? v.need : v.paper; c.fillRect(0, 0, W, H);
+  c.fillStyle = main ? v.bar : colorOf(p); c.fillRect(0, 0, W, 18 * k);
 
   let y = 98 * k;
   let pw = pill(c, W - m, y - 6, p.limit ? 'broke' : p.status, 32 * k); const spots = [];
   if (main) {
-    const size = 32 * k, label = `Agent messages${floor?.letters ? ` (${floor.letters})` : ''}`; set(c, size, FONT.text, '#fff', 700);
+    const size = 32 * k, label = `Agent messages${floor?.letters ? ` (${floor.letters})` : ''}`; set(c, size, FONT.text, v.buttonInk, 700);
     const bw = c.measureText(label).width + size * 1.3, bh = size * 1.72, bx = W - m - pw - 24 - bw, by = y - 6 - size * 1.18;
-    c.fillStyle = '#0c2c2d'; round(c, bx, by + 7, bw, bh, 14); c.fill(); c.fillStyle = '#23605f'; round(c, bx, by, bw, bh, 14); c.fill(); c.fillStyle = '#fff'; c.fillText(label, bx + size * 0.65, y - 6);
+    c.fillStyle = v.buttonEdge; round(c, bx, by + 7, bw, bh, 14); c.fill(); c.fillStyle = v.button; round(c, bx, by, bw, bh, 14); c.fill(); c.fillStyle = v.buttonInk; c.fillText(label, bx + size * 0.65, y - 6);
     spots.push({ x: bx - 6, y: by - 6, w: bw + 12, h: bh + 19, open: { type: 'letters', to: 'all' } }); pw += bw + 24;
   }
-  set(c, 78 * k, FONT.hand); c.fillText(p.name, m, y); const nw = c.measureText(p.name).width;
-  set(c, 32 * k, FONT.text, SOFT); c.fillText(fit(c, main ? p.model || '' : [p.role, p.model].filter(Boolean).join(', '), w - nw - pw - 60), m + nw + 24, y - 4);
+  set(c, 78 * k, FONT.hand, v.ink); c.fillText(p.name, m, y); const nw = c.measureText(p.name).width;
+  set(c, 32 * k, FONT.text, v.soft); c.fillText(fit(c, main ? p.model || '' : [p.role, p.model].filter(Boolean).join(', '), w - nw - pw - 60), m + nw + 24, y - 4);
 
-  set(c, 38 * k, FONT.text, INK, 700); y += 14 * k;
+  set(c, 38 * k, FONT.text, v.ink, 700); y += 14 * k;
   y = block(c, main ? p.job || 'No request yet. Type one in your Claude session.' : p.job, m, y, w, 2, 48 * k) + (main && p.tags?.length ? 16 : 26) * k;
   if (main && p.tags?.length) y = chips(c, p.tags, m, y, w, 28 * k) + 20 * k;
-  c.fillStyle = need ? '#dcb84a' : LINE; c.fillRect(m, y, w, 3); y += 12;
+  c.fillStyle = need ? v.needLine : v.line; c.fillRect(m, y, w, 3); y += 12;
 
   // what is happening this second
   const over = p.status === 'done' || p.status === 'failed';
@@ -173,23 +183,23 @@ export function drawPaper(c, W, H, p, floor) {
   else { head = 'Thinking about the next step'; quote = p.saying; }
 
   if (p.limit) { // nobody reads an error message, so say it plainly and keep the small print small
-    set(c, 60 * k, FONT.hand, '#8a5200'); y = block(c, '“Please, sir, may I have some more… tokens?”', m, y + 6 * k, w, 2, 64 * k);
-    set(c, 38 * k, FONT.text, INK, 700); y = block(c, p.limit.until ? `Your limit resets at ${p.limit.until}.` : 'Your usage limit has been reached.', m, y + 10 * k, w, 1, 50 * k);
-    set(c, 27 * k, FONT.text, SOFT); block(c, (main ? p.ask?.detail : p.result) || '', m, y + 14 * k, w, Math.max(0, Math.floor((foot - y - 70 * k) / (36 * k))), 36 * k); c.fillText(`${p.count} steps in ${ago(p.startedAt, p.endedAt || now)} before the tokens ran out`, m, foot); return spots;
+    set(c, 60 * k, FONT.hand, v.beg); y = block(c, '“Please, sir, may I have some more… tokens?”', m, y + 6 * k, w, 2, 64 * k);
+    set(c, 38 * k, FONT.text, v.ink, 700); y = block(c, p.limit.until ? `Your limit resets at ${p.limit.until}.` : 'Your usage limit has been reached.', m, y + 10 * k, w, 1, 50 * k);
+    set(c, 27 * k, FONT.text, v.soft); block(c, (main ? p.ask?.detail : p.result) || '', m, y + 14 * k, w, Math.max(0, Math.floor((foot - y - 70 * k) / (36 * k))), 36 * k); c.fillText(`${p.count} steps in ${ago(p.startedAt, p.endedAt || now)} before the tokens ran out`, m, foot); return spots;
   }
   if (over && !main) {
-    set(c, 37 * k, FONT.text, INK); y = block(c, p.result || (p.status === 'done' ? 'Finished without a written report.' : 'Stopped early.'), m, y, w, Math.floor((foot - y - 60) / (47 * k)), 47 * k) + 14;
-    set(c, 30 * k, FONT.text, SOFT); c.fillText(`${p.count} steps in ${ago(p.startedAt, p.endedAt || now)}`, m, foot);
+    set(c, 37 * k, FONT.text, v.ink); y = block(c, p.result || (p.status === 'done' ? 'Finished without a written report.' : 'Stopped early.'), m, y, w, Math.floor((foot - y - 60) / (47 * k)), 47 * k) + 14;
+    set(c, 30 * k, FONT.text, v.soft); c.fillText(`${p.count} steps in ${ago(p.startedAt, p.endedAt || now)}`, m, foot);
     return spots;
   }
-  set(c, 62 * k, FONT.hand, need ? '#7a2417' : BLUE); y = block(c, head, m, y, w, 2, 66 * k);
+  set(c, 62 * k, FONT.hand, need ? v.needInk : v.blue); y = block(c, head, m, y, w, 2, 66 * k);
   const long = p.now && now - p.now.t > 20_000 && !need;
-  if (long) { set(c, 28 * k, FONT.text, SOFT); y += 36 * k; c.fillText(`On this step for ${ago(p.now.t, now)}`, m, y); }
-  if (detail) { set(c, 29 * k, FONT.mono, '#33484e'); y = block(c, detail, m, y + 8 * k, w, main ? 4 : 3, 39 * k); }
-  if (quote) { set(c, 40 * k, FONT.hand, SOFT); y = block(c, need ? quote : `“${quote.replace(/\s+/g, ' ')}”`, m, y + 8 * k, w, main ? 3 : detail ? 1 : 2, 46 * k); }
+  if (long) { set(c, 28 * k, FONT.text, v.soft); y += 36 * k; c.fillText(`On this step for ${ago(p.now.t, now)}`, m, y); }
+  if (detail) { set(c, 29 * k, FONT.mono, v.mono); y = block(c, detail, m, y + 8 * k, w, main ? 4 : 3, 39 * k); }
+  if (quote) { set(c, 40 * k, FONT.hand, v.soft); y = block(c, need ? quote : `“${quote.replace(/\s+/g, ' ')}”`, m, y + 8 * k, w, main ? 3 : detail ? 1 : 2, 46 * k); }
 
   const row = 42 * k, rows = Math.min(p.steps.length, main ? 6 : 5, Math.floor((foot - y - 26 * k) / row));
-  if (rows > 0) { let sy = foot - (rows - 1) * row; c.fillStyle = need ? '#dcb84a' : LINE; c.fillRect(m, sy - 44 * k, w, 3); for (const s of p.steps.slice(0, rows)) { step(c, s, m, sy, w, 30 * k); sy += row; } }
+  if (rows > 0) { let sy = foot - (rows - 1) * row; c.fillStyle = need ? v.needLine : v.line; c.fillRect(m, sy - 44 * k, w, 3); for (const s of p.steps.slice(0, rows)) { step(c, s, m, sy, w, 30 * k); sy += row; } }
   return spots;
 }
 
@@ -222,8 +232,8 @@ function sticky(c, x, y, w, h, card, who, col) {
   const tilt = ((card.id.charCodeAt(card.id.length - 1) * 7) % 5 - 2) * 0.006;
   c.save(); c.translate(x + w / 2, y + h / 2); c.rotate(tilt); c.translate(-w / 2, -h / 2);
   c.shadowColor = 'rgba(20,40,45,.22)'; c.shadowBlur = 10; c.shadowOffsetY = 5;
-  const slate = is('dungeon'); c.fillStyle = slate ? on().note : who && who.id !== 'main' ? tint(colorOf(who), 0.72) : on().note; c.fillRect(0, 0, w, h); c.shadowColor = 'transparent';
-  if (slate) { c.strokeStyle = on().ink; c.lineWidth = 3; c.globalAlpha = col === 'done' ? 0.45 : 0.9; c.strokeRect(2, 2, w - 4, h - 4); c.globalAlpha = 1; }
+  const slate = dark(), edge = is('gaming') && who && who.id !== 'main' ? colorOf(who) : on().ink; c.fillStyle = slate ? on().note : who && who.id !== 'main' ? tint(colorOf(who), 0.72) : on().note; c.fillRect(0, 0, w, h); c.shadowColor = 'transparent';
+  if (slate) { c.strokeStyle = is('gaming') && edge === on().ink ? on().line : edge; c.lineWidth = 3; c.globalAlpha = col === 'done' ? 0.45 : 0.9; c.strokeRect(2, 2, w - 4, h - 4); c.globalAlpha = 1; }
   if (col === 'done' && !slate) { c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(0, 0, w, h); }
   set(c, 31, FONT.text, card.bad ? on().red : on().ink, 700); const y2 = block(c, card.title, 16, 10, w - 32, 3, 35);
   const left = Math.floor((h - y2 - 50) / 29); if (card.note && left > 0) { set(c, 25, FONT.text, on().soft); block(c, card.note, 16, y2 + 3, w - 32, left, 29); }
@@ -331,7 +341,7 @@ export function drawC4(c, W, H, f, level) {
     const tip = end[0] - way * 5; c.beginPath(); c.moveTo(tip, end[1]); c.lineTo(tip - way * 25, end[1] - 11); c.lineTo(tip - way * 25, end[1] + 11); c.fill();
   }
   for (const n of nodes) {
-    const b = box[n.id], who = (live(n.id) || []).map(i => people[i]).filter(Boolean), [fill, line] = is('dungeon') ? [on().card, on().ink] : KIND[n.kind] || KIND.container, can = n.kind === 'database';
+    const b = box[n.id], who = (live(n.id) || []).map(i => people[i]).filter(Boolean), [fill, line] = is('dungeon') ? [on().card, on().ink] : is('gaming') ? [on().card, n.kind === 'external' ? on().soft : on().green] : KIND[n.kind] || KIND.container, can = n.kind === 'database';
     c.save(); if (who.length) { c.shadowColor = AMBER; c.shadowBlur = 46; } c.fillStyle = fill; outline(c, b, n.kind); c.fill(); c.restore();
     c.lineWidth = who.length ? 8 : 4; c.strokeStyle = who.length ? '#d9940b' : line; if (n.kind === 'external') c.setLineDash([16, 10]); outline(c, b, n.kind); c.stroke(); c.setLineDash([]);
     if (can) { c.fillStyle = on().lid; c.beginPath(); c.ellipse(b.x + bw / 2, b.y + lid(bh), bw / 2, lid(bh), 0, 0, Math.PI * 2); c.fill(); c.stroke(); }
@@ -360,26 +370,26 @@ export const words = p => (p.limit ? 'Please, sir, may I have some more… token
 
 /** Claude's speech bubble: your last message to him, if it is recent, and the latest thing he said. */
 export function drawWords(c, W, H, p, talk) {
-  const foot = H - 66, m = 58, w = W - m * 2, note = talk?.notes.at(-1), mine = note && (note.status !== 'heard' || Date.now() - note.t < 600_000);
-  c.clearRect(0, 0, W, H); c.beginPath(); c.roundRect(10, 10, W - 20, foot - 10, 54); c.moveTo(118, foot - 6); c.lineTo(30, H - 8); c.lineTo(224, foot - 6); c.fillStyle = INK; c.strokeStyle = INK; c.lineWidth = 14; c.lineJoin = 'round'; c.stroke(); c.fillStyle = '#fff'; c.fill(); c.fillRect(112, foot - 22, 118, 18);
+  const v = sheetColours(), den = is('gaming'), foot = H - 66, m = 58, w = W - m * 2, note = talk?.notes.at(-1), mine = note && (note.status !== 'heard' || Date.now() - note.t < 600_000);
+  c.clearRect(0, 0, W, H); c.beginPath(); c.roundRect(10, 10, W - 20, foot - 10, 54); c.moveTo(118, foot - 6); c.lineTo(30, H - 8); c.lineTo(224, foot - 6); c.fillStyle = c.strokeStyle = den ? '#2f9a1f' : v.ink; c.lineWidth = 14; c.lineJoin = 'round'; c.stroke(); c.fillStyle = den ? v.paper : '#fff'; c.fill(); c.fillRect(112, foot - 22, 118, 18);
   let y = 36;
   if (mine) {
-    const heard = note.status === 'heard', state = heard ? 'heard' : 'on its way'; set(c, 32, FONT.text, heard ? GREEN : '#8a5200', 700); const sw = c.measureText(state).width; c.textAlign = 'right'; c.fillText(state, W - m, y + 38);
-    set(c, 34, FONT.text, SOFT); c.fillText(fit(c, `You: ${note.text.replace(/\s+/g, ' ')}`, w - sw - 26), m, y + 38); y += 62; c.fillStyle = LINE; c.fillRect(m, y - 6, w, 3);
+    const heard = note.status === 'heard', state = heard ? 'heard' : 'on its way'; set(c, 32, FONT.text, heard ? v.green : v.beg, 700); const sw = c.measureText(state).width; c.textAlign = 'right'; c.fillText(state, W - m, y + 38);
+    set(c, 34, FONT.text, v.soft); c.fillText(fit(c, `You: ${note.text.replace(/\s+/g, ' ')}`, w - sw - 26), m, y + 38); y += 62; c.fillStyle = v.line; c.fillRect(m, y - 6, w, 3);
   }
-  set(c, 58, FONT.hand, p.status === 'needs-you' || p.limit ? '#8a5200' : INK); block(c, words(p), m, y + 4, w, mine ? 3 : 4, 64);
-  set(c, 30, FONT.text, SOFT); c.textAlign = 'right'; c.fillText('T to talk to me', W - m, foot - 26);
+  set(c, 58, FONT.hand, p.status === 'needs-you' || p.limit ? v.beg : v.ink); block(c, words(p), m, y + 4, w, mine ? 3 : 4, 64);
+  set(c, 30, FONT.text, v.soft); c.textAlign = 'right'; c.fillText('T to talk to me', W - m, foot - 26);
 }
 
 /** Looks like a clock, but the ring shows how much of your 5-hour limit has gone. */
 export function drawUsage(c, W, H, usage) {
-  const R = W / 2, five = usage?.five_hour, late = five?.resets && five.resets < Date.now(), known = five && !late, n = known ? Math.round(five.used) : 0, color = n >= 90 ? RED : n >= 70 ? '#d9940b' : GREEN;
-  const at = (a, r) => [R + Math.sin(a) * r, R - Math.cos(a) * r], text = (s, size, y, font = FONT.text, ink = SOFT, weight = '') => { set(c, size, font, ink, weight); c.textAlign = 'center'; c.fillText(s, R, y); };
-  c.fillStyle = paper(); c.fillRect(0, 0, W, H);
-  for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, big = i % 5 === 0; c.strokeStyle = big ? INK : '#a9b9bc'; c.lineWidth = big ? 9 : 4; c.beginPath(); c.moveTo(...at(a, R - 20)); c.lineTo(...at(a, R - (big ? 50 : 36))); c.stroke(); }
-  const r = R - 92; c.lineWidth = 42; c.strokeStyle = '#e1e9e9'; c.beginPath(); c.arc(R, R, r, 0, Math.PI * 2); c.stroke();
+  const v = sheetColours(), R = W / 2, five = usage?.five_hour, late = five?.resets && five.resets < Date.now(), known = five && !late, n = known ? Math.round(five.used) : 0, color = n >= 90 ? v.red : n >= 70 ? v.warn : v.green;
+  const at = (a, r) => [R + Math.sin(a) * r, R - Math.cos(a) * r], text = (s, size, y, font = FONT.text, ink = v.soft, weight = '') => { set(c, size, font, ink, weight); c.textAlign = 'center'; c.fillText(s, R, y); };
+  c.fillStyle = v.paper; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, big = i % 5 === 0; c.strokeStyle = big ? v.ink : v.tick; c.lineWidth = big ? 9 : 4; c.beginPath(); c.moveTo(...at(a, R - 20)); c.lineTo(...at(a, R - (big ? 50 : 36))); c.stroke(); }
+  const r = R - 92; c.lineWidth = 42; c.strokeStyle = v.track; c.beginPath(); c.arc(R, R, r, 0, Math.PI * 2); c.stroke();
   if (n) { c.strokeStyle = color; c.lineCap = n < 100 ? 'round' : 'butt'; c.beginPath(); c.arc(R, R, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n / 100); c.stroke(); c.lineCap = 'butt'; }
-  if (known) { text(`${n}%`, 178, R + 34, FONT.hand, n >= 90 ? RED : INK); text('of your 5-hour limit', 33, R + 84); if (five.resets) text(`Resets at ${clock(five.resets)}`, 33, R + 130, FONT.text, INK, 700); } else { text('?', 178, R + 30, FONT.hand, '#9aabaf'); text(late ? `Reset at ${clock(five.resets)}` : 'No reading yet', 35, R + 88, FONT.text, INK, 700); text('5-hour limit', 33, R + 132); }
+  if (known) { text(`${n}%`, 178, R + 34, FONT.hand, n >= 90 ? v.red : v.ink); text('of your 5-hour limit', 33, R + 84); if (five.resets) text(`Resets at ${clock(five.resets)}`, 33, R + 130, FONT.text, v.ink, 700); } else { text('?', 178, R + 30, FONT.hand, v.blank); text(late ? `Reset at ${clock(five.resets)}` : 'No reading yet', 35, R + 88, FONT.text, v.ink, 700); text('5-hour limit', 33, R + 132); }
 }
 
 // ---------------------------------------------------------------- signs and tags
@@ -387,15 +397,15 @@ export function drawUsage(c, W, H, usage) {
 export function drawTag(c, W, H, p) {
   c.clearRect(0, 0, W, H); const need = p.status === 'needs-you';
   set(c, 58, FONT.hand); const a = Math.min(W - 40, c.measureText(p.name).width); set(c, 34, FONT.text); const label = fit(c, p.label, W - 50), b = c.measureText(label).width, w = Math.max(a, b) + 56, x = (W - w) / 2;
-  c.fillStyle = need ? AMBER : 'rgba(22,40,45,.88)'; round(c, x, 6, w, H - 12, 26); c.fill();
-  set(c, 58, FONT.hand, need ? INK : '#fff'); c.textAlign = 'center'; c.fillText(p.name, W / 2, 66); set(c, 34, FONT.text, need ? INK : '#cfdfe0'); c.textAlign = 'center'; c.fillText(label, W / 2, 114);
+  const den = is('gaming'); c.fillStyle = need ? AMBER : den ? 'rgba(12,17,14,.92)' : 'rgba(22,40,45,.88)'; round(c, x, 6, w, H - 12, 26); c.fill(); if (den && !need) { c.strokeStyle = 'rgba(68,214,44,.55)'; c.lineWidth = 3; c.stroke(); }
+  set(c, 58, FONT.hand, need ? INK : '#fff'); c.textAlign = 'center'; c.fillText(p.name, W / 2, 66); set(c, 34, FONT.text, need ? INK : den ? '#a9d8a0' : '#cfdfe0'); c.textAlign = 'center'; c.fillText(label, W / 2, 114);
 }
 
 export function drawSign(c, W, H, f) {
   c.clearRect(0, 0, W, H); c.textAlign = 'center';
   const busy = f.agents.filter(a => !['done', 'failed', 'idle'].includes(a.status)).length;
   set(c, 170, FONT.hand, '#fdf6df'); c.textAlign = 'center'; c.fillText(fit(c, f.project, W - 40), W / 2, 190);
-  set(c, 62, FONT.text, '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
+  set(c, 62, FONT.text, is('gaming') ? '#6fdc5b' : '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
 }
 
 /** Weathered wood, the same each time for the same `seed`. */
@@ -426,6 +436,10 @@ export function drawPlate(c, W, H, f) {
 
 export function drawDept(c, W, H, d, n) {
   if (is('fab')) { plateSteel(c, W, H, 20); c.save(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = d.color; c.fillRect(0, H - 15, W, 15); c.restore(); cutOut(c, d.name, 52, 104, 96); if (n) { const t = `${n} here`; c.font = `700 58px ${FONT.text}`; cutOut(c, t, W - 52 - c.measureText(t).width, 98, 58); } return; }
+  if (is('gaming')) { // a dark panel, lit along the bottom
+    c.fillStyle = '#121814'; c.fillRect(0, 0, W, H); c.fillStyle = d.color; c.fillRect(0, 0, 16, H); c.fillStyle = '#44d62c'; c.fillRect(16, H - 7, W - 16, 7); set(c, 92, FONT.hand, '#e8f1e6'); c.fillText(d.name, 52, 100);
+    if (n) { set(c, 50, FONT.text, '#6fdc5b', 700); c.textAlign = 'right'; c.fillText(`${n} here`, W - 40, 94); } return;
+  }
   const wood = is('dungeon'), ink = wood ? '#f7ebcd' : INK, side = wood ? 84 : 40; if (wood) oldWood(c, W, H, d.name.length + d.name.charCodeAt(0)); else { c.fillStyle = tint(d.color, 0.28); c.fillRect(0, 0, W, H); } set(c, wood ? 86 : 92, FONT.hand, ink);
   if (wood) { const w = c.measureText(d.name).width; c.strokeStyle = d.color; c.lineWidth = 8; c.beginPath(); c.moveTo(side, 121); c.bezierCurveTo(side + w * 0.3, 115, side + w * 0.6, 125, side + w + 14, 118); c.stroke(); } // a lick of the department's paint
   c.fillText(d.name, side, wood ? 98 : 102);

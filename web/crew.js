@@ -4,6 +4,7 @@ import { AMBER, DEPTS, FONT, INK, colorOf, drawPaper, drawTag, drawWords, words 
 import { Chains, lord, sack, sleeve } from './costumes.js';
 import { CAGES } from './dungeon.js';
 import { TALL, layout } from './fabshop.js';
+import { headset } from './gaming.js';
 import { Overalls, goggles, mask } from './overalls.js';
 import { pastime } from './pastimes.js';
 import { is } from './theme.js';
@@ -77,7 +78,7 @@ export class Person {
 
     const [pw, ph, cw, ch] = this.main ? [3.1, 1.654, 1728, 922] : [2.04, 1.069, 1344, 704];
     this.paper = sheet(cw, ch, { side: THREE.DoubleSide }); this.board = new THREE.Group(); const lift = this.main ? 25 : 32, a = THREE.MathUtils.degToRad(lift), y0 = this.main ? 0.94 : 0.79, z0 = this.main ? 0.62 : 0.4;
-    const back = mesh(new THREE.RoundedBoxGeometry(pw + 0.12, ph + 0.12, 0.05, 2, 0.02), new THREE.MeshStandardMaterial({ color: '#c9a877', roughness: 0.8 }), 0, 0, -0.035); back.castShadow = true;
+    const back = mesh(new THREE.RoundedBoxGeometry(pw + 0.12, ph + 0.12, 0.05, 2, 0.02), new THREE.MeshStandardMaterial({ color: is('gaming') ? '#1b221d' : '#c9a877', roughness: 0.8 }), 0, 0, -0.035); back.castShadow = true;
     const front = mesh(new THREE.PlaneGeometry(pw, ph), this.paper.material, 0, 0, 0); front.userData.open = { type: 'person', id: this.id }; this.front = front; const clip = mesh(new THREE.RoundedBoxGeometry(0.34, 0.12, 0.06, 2, 0.02), black, 0, ph / 2, 0.02);
     this.board.add(back, front, clip); this.board.rotation.x = -a; this.lean = { y: y0 + Math.cos(a) * ph / 2, z: z0 - Math.sin(a) * ph / 2 }; scene.add(this.board);
     if (!this.main) { this.pole = mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.1, 12), black, 0, 0.55, 0); scene.add(this.pole); if (this.fab) this.pole.add(mesh(new THREE.BoxGeometry(0.7, 0.6, 0.5), wood, 0, 0.2, -0.85)); }
@@ -89,7 +90,7 @@ export class Person {
 
   update(data) {
     const before = this.data; this.data = data; const home = deskAt(data.desk, this.main); const key = `${home.x},${home.z}`;
-    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.fab ? (this.main ? (face ? mask() : null) : goggles()) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
+    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.fab ? (this.main ? (face ? mask() : null) : goggles()) : is('gaming') ? headset(this.main) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
     const over = this.away && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
     if (moved) {
       this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : this.fab ? 0.55 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
@@ -107,7 +108,7 @@ export class Person {
 
   play(mode) {
     if (mode === this.mode) return; const old = this.fun; if (old) { this.body.remove(old.body); if (old.root) this.root.remove(old.root); old.done(); }
-    this.mode = mode; const fun = this.fun = mode ? pastime(mode, this.skin, this.main) : null; if (this.hat) this.hat.visible = !fun?.bare && !(mode === 'drink' && this.data.dept === 'research'); if (this.bubble) this.bubble.visible = false; this.body.scale.setScalar(this.r); this.mouth.position.z = 0.95;
+    this.mode = mode; const fun = this.fun = mode ? pastime(mode, this.skin, this.main) : null; if (this.hat) this.hat.visible = !fun?.bare && !(mode === 'drink' && this.data.dept === 'research' && !is('gaming')); if (this.bubble) this.bubble.visible = false; this.body.scale.setScalar(this.r); this.mouth.position.z = 0.95;
     if (!fun) return; this.body.add(fun.body); if (fun.root) { fun.root.scale.setScalar(this.r); this.root.add(fun.root); }
     if (mode === 'beg' && !this.main) this.bubble ||= this.sprite(820, 250, (c, W, H) => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(6, 6, W - 12, H - 62, 44); c.fill(); c.beginPath(); c.moveTo(W / 2 - 34, H - 60); c.lineTo(W / 2, H - 8); c.lineTo(W / 2 + 34, H - 60); c.fill(); c.fillStyle = INK; c.textAlign = 'center'; c.font = `76px ${FONT.hand}`; c.fillText('Please, sir, may I have', W / 2, 88); c.fillText('some more… tokens?', W / 2, 164); }, 0.8);
   }
