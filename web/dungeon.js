@@ -84,13 +84,13 @@ export const clear = (z, half) => !Object.values(BOARDS).some(b => b.at[0] > X -
 const grid = (xs, zs) => zs.flatMap(z => xs.map(x => [x, z]));
 /**
  * Where agents go when their job is done. One fills the corner by the door that has no boards. The next is further along that wall, or
- * by the door if a board hangs there. The last stands on the door side of the other corner, clear of the C4 board. `way` is how to walk to the gate from the end of a row of desks, and `spots` fill in order.
+ * by the door if a board hangs there. The last is a small one in the other corner, clear of the C4 board and of where you stand to read the papers by the door. `way` is how to walk to the gate from the end of a row of desks, and `spots` fill in order.
  */
 export const CAGES = [
   { x: [18.6, 22.7], z: [11.7, 17.7], gate: { x: 18.6, z: 14.6 }, way: [[17.4, 14.6]], spots: grid([21.95, 20.65, 19.35], [16.9, 12.5, 15.4, 13.95]) },
   clear(-1.15, 2.5) ? { x: [18.6, 22.7], z: [-3.6, 1.3], gate: { x: 18.6, z: -0.6 }, way: [[17.4, -0.6]], spots: grid([21.95, 20.65, 19.35], [-2.75, 0.45, -1.15]) }
     : { x: [10.6, 17.4], z: [15.9, 17.75], gate: { x: 14, z: 15.9 }, way: [[17.4, 15.1], [14, 15.1]], spots: [16.5, 11.5, 15.25, 12.75, 14].map(x => [x, 16.85]) },
-  { x: [-17.4, -10.6], z: [15.9, 17.75], gate: { x: -14, z: 15.9 }, way: [[-17.4, 15.1], [-14, 15.1]], spots: [-16.5, -11.5, -15.25, -12.75, -14].map(x => [x, 16.85]) },
+  { x: [-20.8, -18.5], z: [16.05, 17.75], gate: { x: -19.65, z: 16.05 }, way: [[-17.4, 15.1], [-19.65, 15.1]], spots: [-20.22, -19.08].map(x => [x, 16.9]) },
 ];
 const TALL = 3.7, GATE = 1.7;
 
@@ -175,7 +175,7 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   }
 
   // barrels, where the office has its plants
-  const spots = [[-X + 1, -Z + 1], [X - 1, -Z + 1], [-X + 1, Z - 1], [-X + 1.05, Z - 2.1], [-6.25, -Z + 0.68], [6.25, -Z + 0.68], [X - 0.8, 4.4], [X - 0.8, 8.3], [-X + 2.1, Z - 0.9]].filter(([x, z]) => x < X - 0.9 || clear(z, 0.5));
+  const spots = [[-X + 1, -Z + 1], [X - 1, -Z + 1], [-X + 1, Z - 1], [-X + 1.05, Z - 2.1], [-6.25, -Z + 0.68], [6.25, -Z + 0.68], [X - 0.8, 4.4], [X - 0.8, 8.3]].filter(([x, z]) => x < X - 0.9 || clear(z, 0.5));
   const curve = [[0.36, 0], [0.45, 0.28], [0.47, 0.5], [0.45, 0.72], [0.36, 1], [0, 1]].map(p => new THREE.Vector2(...p));
   copies(scene, new THREE.LatheGeometry(curve, 22), wood, spots.map(([x, z], i) => [x, 0, z, i]));
   copies(scene, new THREE.TorusGeometry(0.452, 0.022, 6, 28).rotateX(Math.PI / 2), iron, spots.flatMap(([x, z]) => [[x, 0.25, z], [x, 0.75, z]]));
