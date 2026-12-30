@@ -13,14 +13,14 @@ export const RED = '#c93a28', GREEN = '#23804f', BLUE = '#1f63b5', AMBER = '#f2b
 /** What the boards are written in: pens on white, chalk on dark purple slate, or light on a dark screen. */
 const PENS = { back: '#fcfefe', ink: INK, soft: SOFT, line: LINE, red: RED, green: GREEN, blue: BLUE, card: '#fff', over: '#f0f4f4', need: '#ffe9a6', thin: '#e6ecec', you: '#dfe9ea', label: 'rgba(252,254,254,.95)', wire: '#8b9da2', lid: '#c3e5d0', note: '#fff1b5' };
 const CHALK = { back: '#2d2042', ink: '#fbf9f4', soft: '#d5cde2', line: 'rgba(251,249,244,.5)', red: '#ffc9bd', green: '#fbf9f4', blue: '#fbf9f4', card: '#382950', over: '#271b39', need: '#6a4a1c', thin: 'rgba(251,249,244,.28)', you: '#574575', label: 'rgba(45,32,66,.95)', wire: '#b9aecb', lid: '#4a3a66', note: '#3b2b54' };
-const GLOW = { back: '#0f1411', ink: '#e8f1e6', soft: '#9fb09d', line: 'rgba(68,214,44,.3)', red: '#ff8a7a', green: '#5fe048', blue: '#a5ecc4', card: '#18201b', over: '#121814', need: '#473a10', thin: 'rgba(232,241,230,.13)', you: '#2a372e', label: 'rgba(15,20,17,.95)', wire: '#5d7a5c', lid: '#22382a', note: '#1a231d' };
+const GLOW = { back: '#0f1411', ink: '#e8f1e6', soft: '#9fb09d', line: 'rgba(110,165,100,.28)', red: '#ff8a7a', green: '#86c17b', blue: '#a9d6bc', card: '#18201b', over: '#121814', need: '#473a10', thin: 'rgba(232,241,230,.13)', you: '#2a372e', label: 'rgba(15,20,17,.95)', wire: '#5d7a5c', lid: '#22382a', note: '#1a231d' };
 export const boardColours = () => (is('dungeon') ? CHALK : is('gaming') ? GLOW : PENS);
 const on = boardColours, dark = () => is('dungeon') || is('gaming'); // boards that are dark, so nothing on them can be a pale tint
 
 /** The same for what people hold and read up close: the papers on the desks, and the usage clock. In the gaming den they are screens. */
 const SHEET = { paper: PAPER, ink: INK, soft: SOFT, line: LINE, red: RED, green: GREEN, blue: BLUE, mono: '#33484e', need: '#ffe9a6', needLine: '#dcb84a', needInk: '#7a2417', beg: '#8a5200', quiet: '#dfe9ea', onColour: '#fff', chip: '#e1ecec', chipInk: '#23605f', bar: INK, button: '#23605f', buttonEdge: '#0c2c2d', buttonInk: '#fff', tick: '#a9b9bc', track: '#e1e9e9', blank: '#9aabaf', warn: '#d9940b' };
 const PARCHMENT = { ...SHEET, paper: '#f0e2bf' };
-const SCREEN = { paper: '#101512', ink: '#e8f1e6', soft: '#9fb09d', line: '#2b3a2e', red: '#ff8a7a', green: '#5fe048', blue: '#8cea79', mono: '#c3d3c1', need: '#3a300f', needLine: '#8a6f1c', needInk: '#ffd873', beg: '#ffd873', quiet: '#27322a', onColour: '#0a120a', chip: '#1c2820', chipInk: '#8cea79', bar: '#44d62c', button: '#1f3d1d', buttonEdge: '#44d62c', buttonInk: '#e8f1e6', tick: '#4c5f4e', track: '#1f2a22', blank: '#6f826f', warn: '#f2b632' };
+const SCREEN = { paper: '#101512', ink: '#e8f1e6', soft: '#9fb09d', line: '#2b3a2e', red: '#ff8a7a', green: '#86c17b', blue: '#a3cf99', mono: '#c3d3c1', need: '#3a300f', needLine: '#8a6f1c', needInk: '#ffd873', beg: '#ffd873', quiet: '#27322a', onColour: '#0a120a', chip: '#1c2820', chipInk: '#a3cf99', bar: '#58a34c', button: '#1f3d1d', buttonEdge: '#58a34c', buttonInk: '#e8f1e6', tick: '#4c5f4e', track: '#1f2a22', blank: '#6f826f', warn: '#f2b632' };
 const sheetColours = () => (is('dungeon') ? PARCHMENT : is('gaming') ? SCREEN : SHEET);
 
 /** Goes over a finished slate, so the writing looks rubbed on rather than printed. */
@@ -111,8 +111,8 @@ export function drawFace(c, x, y, r, p, mood = p?.status) {
   } else if (is('fab') && p?.dept) { // goggles
     c.fillStyle = '#1a1c1e'; c.fillRect(-r * 0.97, -r * 0.16, r * 1.94, r * 0.14); for (const s of [-1, 1]) { c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.28, 0, 7); c.fillStyle = '#b98f3c'; c.fill(); c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.2, 0, 7); c.fillStyle = '#14432f'; c.fill(); }
   } else if (is('gaming') && (p?.id === 'main' || p?.dept)) { // a headset, and ears on Claude's
-    if (p.id === 'main') for (const s of [-1, 1]) for (const [color, k] of [['#1a211c', 1], ['#44d62c', 0.52]]) { c.fillStyle = color; c.beginPath(); c.moveTo(s * r * (0.56 - 0.28 * k), -r * (0.94 + 0.05 * (1 - k))); c.lineTo(s * r * (0.62 + 0.06 * k), -r * (1.02 + 0.44 * k)); c.lineTo(s * r * (0.58 + 0.28 * k), -r * (0.76 + 0.2 * (1 - k))); c.fill(); }
-    c.strokeStyle = '#1a211c'; c.lineCap = 'butt'; c.lineWidth = r * 0.17; c.beginPath(); c.arc(0, 0, r * 0.99, Math.PI * 1.03, Math.PI * 1.97); c.stroke(); for (const s of [-1, 1]) { c.fillStyle = '#1a211c'; round(c, s * r * 0.98 - r * 0.17, -r * 0.34, r * 0.34, r * 0.68, r * 0.15); c.fill(); c.fillStyle = '#44d62c'; round(c, s * r * 1.0 - r * 0.06, -r * 0.19, r * 0.12, r * 0.38, r * 0.06); c.fill(); }
+    if (p.id === 'main') for (const s of [-1, 1]) for (const [color, k] of [['#1a211c', 1], ['#58a34c', 0.52]]) { c.fillStyle = color; c.beginPath(); c.moveTo(s * r * (0.56 - 0.28 * k), -r * (0.94 + 0.05 * (1 - k))); c.lineTo(s * r * (0.62 + 0.06 * k), -r * (1.02 + 0.44 * k)); c.lineTo(s * r * (0.58 + 0.28 * k), -r * (0.76 + 0.2 * (1 - k))); c.fill(); }
+    c.strokeStyle = '#1a211c'; c.lineCap = 'butt'; c.lineWidth = r * 0.17; c.beginPath(); c.arc(0, 0, r * 0.99, Math.PI * 1.03, Math.PI * 1.97); c.stroke(); for (const s of [-1, 1]) { c.fillStyle = '#1a211c'; round(c, s * r * 0.98 - r * 0.17, -r * 0.34, r * 0.34, r * 0.68, r * 0.15); c.fill(); c.fillStyle = '#58a34c'; round(c, s * r * 1.0 - r * 0.06, -r * 0.19, r * 0.12, r * 0.38, r * 0.06); c.fill(); }
   } else if (p?.id === 'main') { c.beginPath(); c.fillStyle = AMBER; const k = r * 0.5, b = -r * 0.82; c.moveTo(-k, b); c.lineTo(-k * 1.1, b - r * 0.5); c.lineTo(-k * 0.5, b - r * 0.22); c.lineTo(0, b - r * 0.62); c.lineTo(k * 0.5, b - r * 0.22); c.lineTo(k * 1.1, b - r * 0.5); c.lineTo(k, b); c.fill(); }
   c.restore();
 }
@@ -371,7 +371,7 @@ export const words = p => (p.limit ? 'Please, sir, may I have some more… token
 /** Claude's speech bubble: your last message to him, if it is recent, and the latest thing he said. */
 export function drawWords(c, W, H, p, talk) {
   const v = sheetColours(), den = is('gaming'), foot = H - 66, m = 58, w = W - m * 2, note = talk?.notes.at(-1), mine = note && (note.status !== 'heard' || Date.now() - note.t < 600_000);
-  c.clearRect(0, 0, W, H); c.beginPath(); c.roundRect(10, 10, W - 20, foot - 10, 54); c.moveTo(118, foot - 6); c.lineTo(30, H - 8); c.lineTo(224, foot - 6); c.fillStyle = c.strokeStyle = den ? '#2f9a1f' : v.ink; c.lineWidth = 14; c.lineJoin = 'round'; c.stroke(); c.fillStyle = den ? v.paper : '#fff'; c.fill(); c.fillRect(112, foot - 22, 118, 18);
+  c.clearRect(0, 0, W, H); c.beginPath(); c.roundRect(10, 10, W - 20, foot - 10, 54); c.moveTo(118, foot - 6); c.lineTo(30, H - 8); c.lineTo(224, foot - 6); c.fillStyle = c.strokeStyle = den ? '#3b7a33' : v.ink; c.lineWidth = 14; c.lineJoin = 'round'; c.stroke(); c.fillStyle = den ? v.paper : '#fff'; c.fill(); c.fillRect(112, foot - 22, 118, 18);
   let y = 36;
   if (mine) {
     const heard = note.status === 'heard', state = heard ? 'heard' : 'on its way'; set(c, 32, FONT.text, heard ? v.green : v.beg, 700); const sw = c.measureText(state).width; c.textAlign = 'right'; c.fillText(state, W - m, y + 38);
@@ -397,7 +397,7 @@ export function drawUsage(c, W, H, usage) {
 export function drawTag(c, W, H, p) {
   c.clearRect(0, 0, W, H); const need = p.status === 'needs-you';
   set(c, 58, FONT.hand); const a = Math.min(W - 40, c.measureText(p.name).width); set(c, 34, FONT.text); const label = fit(c, p.label, W - 50), b = c.measureText(label).width, w = Math.max(a, b) + 56, x = (W - w) / 2;
-  const den = is('gaming'); c.fillStyle = need ? AMBER : den ? 'rgba(12,17,14,.92)' : 'rgba(22,40,45,.88)'; round(c, x, 6, w, H - 12, 26); c.fill(); if (den && !need) { c.strokeStyle = 'rgba(68,214,44,.55)'; c.lineWidth = 3; c.stroke(); }
+  const den = is('gaming'); c.fillStyle = need ? AMBER : den ? 'rgba(12,17,14,.92)' : 'rgba(22,40,45,.88)'; round(c, x, 6, w, H - 12, 26); c.fill(); if (den && !need) { c.strokeStyle = 'rgba(110,165,100,.4)'; c.lineWidth = 3; c.stroke(); }
   set(c, 58, FONT.hand, need ? INK : '#fff'); c.textAlign = 'center'; c.fillText(p.name, W / 2, 66); set(c, 34, FONT.text, need ? INK : den ? '#a9d8a0' : '#cfdfe0'); c.textAlign = 'center'; c.fillText(label, W / 2, 114);
 }
 
@@ -405,7 +405,7 @@ export function drawSign(c, W, H, f) {
   c.clearRect(0, 0, W, H); c.textAlign = 'center';
   const busy = f.agents.filter(a => !['done', 'failed', 'idle'].includes(a.status)).length;
   set(c, 170, FONT.hand, '#fdf6df'); c.textAlign = 'center'; c.fillText(fit(c, f.project, W - 40), W / 2, 190);
-  set(c, 62, FONT.text, is('gaming') ? '#6fdc5b' : '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
+  set(c, 62, FONT.text, is('gaming') ? '#8fc285' : '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
 }
 
 /** Weathered wood, the same each time for the same `seed`. */
@@ -437,8 +437,8 @@ export function drawPlate(c, W, H, f) {
 export function drawDept(c, W, H, d, n) {
   if (is('fab')) { plateSteel(c, W, H, 20); c.save(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = d.color; c.fillRect(0, H - 15, W, 15); c.restore(); cutOut(c, d.name, 52, 104, 96); if (n) { const t = `${n} here`; c.font = `700 58px ${FONT.text}`; cutOut(c, t, W - 52 - c.measureText(t).width, 98, 58); } return; }
   if (is('gaming')) { // a dark panel, lit along the bottom
-    c.fillStyle = '#121814'; c.fillRect(0, 0, W, H); c.fillStyle = d.color; c.fillRect(0, 0, 16, H); c.fillStyle = '#44d62c'; c.fillRect(16, H - 7, W - 16, 7); set(c, 92, FONT.hand, '#e8f1e6'); c.fillText(d.name, 52, 100);
-    if (n) { set(c, 50, FONT.text, '#6fdc5b', 700); c.textAlign = 'right'; c.fillText(`${n} here`, W - 40, 94); } return;
+    c.fillStyle = '#121814'; c.fillRect(0, 0, W, H); c.fillStyle = d.color; c.fillRect(0, 0, 16, H); c.fillStyle = '#58a34c'; c.fillRect(16, H - 7, W - 16, 7); set(c, 92, FONT.hand, '#e8f1e6'); c.fillText(d.name, 52, 100);
+    if (n) { set(c, 50, FONT.text, '#8fc285', 700); c.textAlign = 'right'; c.fillText(`${n} here`, W - 40, 94); } return;
   }
   const wood = is('dungeon'), ink = wood ? '#f7ebcd' : INK, side = wood ? 84 : 40; if (wood) oldWood(c, W, H, d.name.length + d.name.charCodeAt(0)); else { c.fillStyle = tint(d.color, 0.28); c.fillRect(0, 0, W, H); } set(c, wood ? 86 : 92, FONT.hand, ink);
   if (wood) { const w = c.measureText(d.name).width; c.strokeStyle = d.color; c.lineWidth = 8; c.beginPath(); c.moveTo(side, 121); c.bezierCurveTo(side + w * 0.3, 115, side + w * 0.6, 125, side + w + 14, 118); c.stroke(); } // a lick of the department's paint

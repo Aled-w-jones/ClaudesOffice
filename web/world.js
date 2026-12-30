@@ -113,10 +113,10 @@ export function buildWorld(scene) {
 
   // ---- the button beside it, which opens the menu of themes
   const face_ = sheet(512, 512); face_.paint((c, W, H) => {
-    c.fillStyle = dungeon ? '#3a2514' : den ? '#0f1411' : '#16393a'; c.fillRect(0, 0, W, H); c.strokeStyle = dungeon ? '#8a6a3a' : den ? '#2f9a1f' : '#ffe7b0'; c.lineWidth = 10; c.strokeRect(14, 14, W - 28, H - 28); c.textAlign = 'center'; c.fillStyle = den ? '#e8f1e6' : '#ffe7b0'; c.font = `74px ${FONT.hand}`; c.fillText('Change theme', W / 2, 98);
+    c.fillStyle = dungeon ? '#3a2514' : den ? '#0f1411' : '#16393a'; c.fillRect(0, 0, W, H); c.strokeStyle = dungeon ? '#8a6a3a' : den ? '#2b6126' : '#ffe7b0'; c.lineWidth = 10; c.strokeRect(14, 14, W - 28, H - 28); c.textAlign = 'center'; c.fillStyle = den ? '#e8f1e6' : '#ffe7b0'; c.font = `74px ${FONT.hand}`; c.fillText('Change theme', W / 2, 98);
     c.font = `30px ${FONT.text}`; c.fillStyle = '#e8dcc0'; c.fillText(`This one: ${theme().name}`, W / 2, 428); c.font = `700 30px ${FONT.text}`; c.fillText('Press to choose another', W / 2, 470);
   });
-  const opens = { type: 'theme' }, plaque_ = add(new THREE.PlaneGeometry(1.4, 1.4), face_.material, 3.3, 2.15, Z - 0.135, { ry: Math.PI, cast: false }), knob = add(new THREE.CylinderGeometry(0.25, 0.27, 0.16, 36), mat(den ? '#2f9a1f' : '#c93a28', { roughness: 0.35, emissive: den ? GREEN : '#c93a28', emissiveIntensity: 0.25 }), 3.3, 2.16, Z - 0.21, { rx: Math.PI / 2 });
+  const opens = { type: 'theme' }, plaque_ = add(new THREE.PlaneGeometry(1.4, 1.4), face_.material, 3.3, 2.15, Z - 0.135, { ry: Math.PI, cast: false }), knob = add(new THREE.CylinderGeometry(0.25, 0.27, 0.16, 36), mat(den ? '#2b6126' : '#c93a28', { roughness: 0.35, emissive: den ? GREEN : '#c93a28', emissiveIntensity: 0.25 }), 3.3, 2.16, Z - 0.21, { rx: Math.PI / 2 });
   add(box(1.52, 1.52, 0.12), dungeon ? dark : shell || mat('#f3f1ea'), 3.3, 2.15, Z - 0.07); add(new THREE.TorusGeometry(0.29, 0.035, 10, 40), dungeon ? rusty : brass, 3.3, 2.16, Z - 0.15); plaque_.userData.open = knob.userData.open = opens;
 
   // ---- departments: a carpet, a sign and four desks each
@@ -148,11 +148,11 @@ export function buildWorld(scene) {
   copies(scene, new THREE.CylinderGeometry(0.075, 0.065, 0.17, 18), dungeon ? mat('#8d8b94', { metalness: 0.7, roughness: 0.4 }) : den ? shell : mat('#ffffff', { roughness: 0.4 }), desks.map((p, i) => [p.x + (i % 2 ? 1.02 : -1.02), 0.85, p.z - 0.3]));
 
   // ---- Claude's stage and desk
-  add(new THREE.CylinderGeometry(STAGE.r, STAGE.r + 0.12, STAGE.y, 72), dungeon ? mat('#ffffff', { map: stone(4, 5, 24, 31) }) : fab ? mat('#ffffff', { map: treadplate(), metalness: 0.3, roughness: 0.45 }) : shell || mat('#1c4445'), STAGE.x, STAGE.y / 2, STAGE.z); add(new THREE.RingGeometry(STAGE.r - 0.42, STAGE.r - 0.26, 72), den ? new THREE.MeshBasicMaterial({ color: '#2f9a1f', toneMapped: false }) : mat('#f2b632', { roughness: 0.6 }), STAGE.x, STAGE.y + 0.006, STAGE.z, { rx: -Math.PI / 2, cast: false });
+  add(new THREE.CylinderGeometry(STAGE.r, STAGE.r + 0.12, STAGE.y, 72), dungeon ? mat('#ffffff', { map: stone(4, 5, 24, 31) }) : fab ? mat('#ffffff', { map: treadplate(), metalness: 0.3, roughness: 0.45 }) : shell || mat('#1c4445'), STAGE.x, STAGE.y / 2, STAGE.z); add(new THREE.RingGeometry(STAGE.r - 0.42, STAGE.r - 0.26, 72), den ? new THREE.MeshBasicMaterial({ color: '#2b6126', toneMapped: false }) : mat('#f2b632', { roughness: 0.6 }), STAGE.x, STAGE.y + 0.006, STAGE.z, { rx: -Math.PI / 2, cast: false });
   const m = deskAt(null, true);
   add(box(4.7, 0.13, 1.8), steelTop || matt || mat('#6b4a32', { roughness: 0.55 }), m.x, m.y + 0.86, m.z); for (const s of [-1, 1]) add(box(0.5, 0.82, 1.5, 0.06), iron || shell || mat('#57391f'), m.x + s * 2, m.y + 0.41, m.z);
-  const throne = buildThrone(); if (den) throne.ember.color.set('#3cbf27'); throne.group.position.set(m.x, m.y, m.z - 1.9); scene.add(throne.group);
-  const plaque = sheet(1100, 150); plaque.paint((c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, den ? '#1a211c' : '#f6d27a'); g.addColorStop(1, den ? '#0d120e' : '#c98f22'); c.fillStyle = g; c.fillRect(0, 0, W, H); c.strokeStyle = den ? '#2f9a1f' : '#7a5210'; c.lineWidth = 6; c.strokeRect(12, 12, W - 24, H - 24); c.fillStyle = den ? '#6fe35a' : '#3a2506'; c.font = `96px ${FONT.hand}`; c.textAlign = 'center'; c.fillText('Lord of the Agents', W / 2, 108); });
+  const throne = buildThrone(); if (den) throne.ember.color.set('#2f7a28'); throne.group.position.set(m.x, m.y, m.z - 1.9); scene.add(throne.group);
+  const plaque = sheet(1100, 150); plaque.paint((c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, den ? '#1a211c' : '#f6d27a'); g.addColorStop(1, den ? '#0d120e' : '#c98f22'); c.fillStyle = g; c.fillRect(0, 0, W, H); c.strokeStyle = den ? '#2b6126' : '#7a5210'; c.lineWidth = 6; c.strokeRect(12, 12, W - 24, H - 24); c.fillStyle = den ? '#8fc285' : '#3a2506'; c.font = `96px ${FONT.hand}`; c.textAlign = 'center'; c.fillText('Lord of the Agents', W / 2, 108); });
   add(box(3, 0.45, 0.08, 0.03), shell || mat('#3a2506'), m.x, m.y + 0.6, m.z + 0.8); add(new THREE.PlaneGeometry(2.86, 0.39), plaque.material, m.x, m.y + 0.6, m.z + 0.845, { cast: false });
   blocks.push([m.x - 2.5, m.x + 2.5, m.z - 3.6, m.z + 1.05]);
   const flames = [-1, 1].map(s => { // a brazier each side
@@ -167,7 +167,7 @@ export function buildWorld(scene) {
     const g = new THREE.Group(); g.position.set(...b.at); g.rotation.y = b.turn; scene.add(g);
     const s = sheet(...b.px); const face = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), s.material); face.position.z = 0.05; face.userData.open = { type: 'board', id }; g.add(face); boards[id] = { ...s, mesh: face };
     for (const [w, h, x, y] of [[b.w + 0.24, 0.13, 0, b.h / 2 + 0.05], [b.w + 0.24, 0.13, 0, -b.h / 2 - 0.05], [0.13, b.h + 0.2, -b.w / 2 - 0.05, 0], [0.13, b.h + 0.2, b.w / 2 + 0.05, 0]]) { const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), alu); f.position.set(x, y, 0.03); g.add(f); }
-    if (den) { const edge = new THREE.Mesh(new THREE.PlaneGeometry(b.w + 0.34, b.h + 0.32), new THREE.MeshBasicMaterial({ color: '#2f9a1f', toneMapped: false })); edge.position.z = -0.02; g.add(edge); } // a thin line of light round the frame
+    if (den) { const edge = new THREE.Mesh(new THREE.PlaneGeometry(b.w + 0.34, b.h + 0.32), new THREE.MeshBasicMaterial({ color: '#2b6126', toneMapped: false })); edge.position.z = -0.02; g.add(edge); } // a thin line of light round the frame
     const tray = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.3, 0.06, 0.26), alu); tray.position.set(0, -b.h / 2 - 0.12, 0.16); g.add(tray);
     (dungeon ? ['#ffffff', '#f4f1ea', '#fbf9f4', '#eeeae0'] : ['#1f63b5', '#c93a28', '#23804f']).forEach((color, i) => { const p = new THREE.Mesh(dungeon ? new THREE.CylinderGeometry(0.04, 0.048, 0.2 + (i * 7 % 4) * 0.05, 10) : new THREE.CylinderGeometry(0.035, 0.035, 0.36, 10), mat(color)); p.rotation.z = Math.PI / 2; if (dungeon) p.rotation.y = (i % 3 - 1) * 0.22; p.position.set(-0.6 + i * 0.5, -b.h / 2 - (dungeon ? 0.045 : 0.06), 0.18); g.add(p); });
   }
@@ -200,7 +200,7 @@ export function buildWorld(scene) {
   Object.assign(day.shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 4, far: 70 }); scene.add(day, day.target);
 
   /** Keeps the fires burning. */
-  const flicker = t => { flames.forEach((fire, n) => dance(fire, t, n)); cellar?.flicker(t); glow?.flicker(t); if (den) throne.ember.color.setRGB(0.05, 0.5 + Math.sin(t * 0.8) * 0.14, 0.025); else throne.ember.color.setRGB(1, 0.36 + Math.sin(t * 1.7) * 0.1, 0.06); };
+  const flicker = t => { flames.forEach((fire, n) => dance(fire, t, n)); cellar?.flicker(t); glow?.flicker(t); if (den) throne.ember.color.setRGB(0.04, 0.2 + Math.sin(t * 0.8) * 0.05, 0.03); else throne.ember.color.setRGB(1, 0.36 + Math.sin(t * 1.7) * 0.1, 0.06); };
   return { boards, signs, sign, usage, blocks, overhead, throne: [throne.group], flicker, button: [knob, plaque_], cages: cellar?.cages || [], shop, plate: cutSign,
     /** Pushes the button in, and lets it out again. */
     press() { knob.position.z = Z - 0.15; setTimeout(() => { knob.position.z = Z - 0.21; }, 180); } };
