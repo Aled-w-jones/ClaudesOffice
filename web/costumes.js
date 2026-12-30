@@ -36,11 +36,12 @@ export function sack() {
   return g;
 }
 
-/** The Lord of the Agents. Call tick(t) to keep his crown burning. */
-export function lord() {
+/** The Lord of the Agents. Call tick(t) to keep his crown burning. With your logo in place of his `face`, he wears only the robe. */
+export function lord(face = true) {
   const c = cloths(), g = new THREE.Group(), blob = (x, y, z, sx, sy, sz, rz = 0, rx = 0) => new THREE.SphereGeometry(1, 14, 10).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz)), new THREE.Vector3(sx, sy, sz)));
   const skirt = [[1.0, -0.2], [1.06, -0.5], [1.09, -0.8], [1.12, -1.04], [1.13, -1.5]].map(p => new THREE.Vector2(...p));
   g.add(part(wrapped(1.06, 0.88, 0.2, 7), c.robe), hem(1.07, 0.9, 0.2, 0.12, c.fold), part(new THREE.LatheGeometry(skirt, 40), c.robe), part(new THREE.TorusGeometry(1.08, 0.05, 8, 48), c.rope, 0, -0.62, 0, Math.PI / 2));
+  if (!face) return g;
   // the beard: rows of locks, widest at the cheeks and running to a point
   const locks = [];
   for (let row = 0; row < 8; row++) { const y = -0.48 - row * 0.19, half = 0.68 * (1 - row / 9), n = Math.max(1, 7 - row); for (let i = 0; i < n; i++) { const x = n > 1 ? -half + 2 * half * i / (n - 1) : 0, z = Math.sqrt(Math.max(0.1, 1.1 - x * x - Math.min(0.42, y * y * 0.5))) + 0.06 + row * 0.012; locks.push(blob(x, y, z, 0.17, 0.27, 0.13, x * 0.45)); } }
