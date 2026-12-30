@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude’s Office</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='17' r='13' fill='%2327595a'/%3E%3Cellipse cx='11.5' cy='16' rx='1.8' ry='2.8' fill='%23fff'/%3E%3Cellipse cx='20.5' cy='16' rx='1.8' ry='2.8' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="The office in 3D. The card in the corner lists everyone and what they are doing."></canvas>
+<div id="cross" aria-hidden="true"></div>
+
+<aside id="pass" hidden>
+  <header><h1>Claude’s Office</h1><button id="fold" type="button" aria-expanded="true">Hide</button></header>
+  <div class="inside">
+    <nav id="floors" aria-label="Floors, one per session"></nav>
+    <div id="staff" role="group" aria-label="Who is here"></div>
+    <nav id="walls" aria-label="Boards on the walls"></nav>
+  </div>
+</aside>
+
+<div id="alert" role="status"></div>
+<div id="lost" role="status" hidden></div>
+
+<div id="tools">
+  <button id="above" type="button">See from above</button>
+  <button id="mouse" type="button">Look with the mouse</button>
+  <button id="keys" type="button">Keys</button>
+</div>
+
+<div id="empty" hidden>
+  <h2>Nobody’s in yet</h2>
+  <p>Start a Claude Code session on this computer and it will walk in by itself.</p>
+  <button id="demo" type="button">Watch a pretend session</button>
+</div>
+
+<dialog id="reader" aria-labelledby="reader-title">
+  <header><h2 id="reader-title"></h2><form method="dialog"><button aria-label="Close">Close</button></form></header>
+  <div class="body" tabindex="0"></div>
+</dialog>
+<script type="module" src="main.js"></script>
+</body>
+</html>
