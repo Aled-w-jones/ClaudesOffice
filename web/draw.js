@@ -99,6 +99,10 @@ export function drawFace(c, x, y, r, p, mood = p?.status) {
   if (p?.id === 'main' && is('dungeon')) { // a white beard, and a crown of fire
     c.fillStyle = '#fff'; c.strokeStyle = 'rgba(22,40,45,.35)'; c.lineWidth = Math.max(1, r * 0.04); c.beginPath(); c.moveTo(-r * 0.62, r * 0.3); c.quadraticCurveTo(0, r * 0.72, r * 0.62, r * 0.3); c.quadraticCurveTo(r * 0.6, r * 0.95, 0, r * 1.3); c.quadraticCurveTo(-r * 0.6, r * 0.95, -r * 0.62, r * 0.3); c.fill(); c.stroke();
     for (const [color, k] of [['#ff5a14', 1], ['#ffc04a', 0.55]]) { c.fillStyle = color; for (const [x, h] of [[-0.42, 0.42], [0, 0.6], [0.42, 0.42]]) { c.beginPath(); c.moveTo(x * r - r * 0.24 * k, -r * 0.78); c.quadraticCurveTo(x * r - r * 0.2 * k, -r * (0.8 + h * 0.5 * k), x * r, -r * (0.8 + h * k)); c.quadraticCurveTo(x * r + r * 0.2 * k, -r * (0.8 + h * 0.5 * k), x * r + r * 0.24 * k, -r * 0.78); c.fill(); } }
+  } else if (is('fab') && p?.id === 'main') { // his welding mask, flipped up
+    c.fillStyle = '#2b3238'; c.beginPath(); c.moveTo(-r * 0.98, -r * 0.3); c.quadraticCurveTo(-r * 1.05, -r * 1.42, 0, -r * 1.5); c.quadraticCurveTo(r * 1.05, -r * 1.42, r * 0.98, -r * 0.3); c.quadraticCurveTo(0, -r * 0.92, -r * 0.98, -r * 0.3); c.fill(); c.fillStyle = '#3f8f64'; c.beginPath(); c.roundRect(-r * 0.42, -r * 1.27, r * 0.84, r * 0.3, r * 0.08); c.fill();
+  } else if (is('fab') && p?.dept) { // goggles
+    c.fillStyle = '#1a1c1e'; c.fillRect(-r * 0.97, -r * 0.16, r * 1.94, r * 0.14); for (const s of [-1, 1]) { c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.28, 0, 7); c.fillStyle = '#b98f3c'; c.fill(); c.beginPath(); c.arc(s * r * 0.36, -r * 0.09, r * 0.2, 0, 7); c.fillStyle = '#14432f'; c.fill(); }
   } else if (p?.id === 'main') { c.beginPath(); c.fillStyle = AMBER; const k = r * 0.5, b = -r * 0.82; c.moveTo(-k, b); c.lineTo(-k * 1.1, b - r * 0.5); c.lineTo(-k * 0.5, b - r * 0.22); c.lineTo(0, b - r * 0.62); c.lineTo(k * 0.5, b - r * 0.22); c.lineTo(k * 1.1, b - r * 0.5); c.lineTo(k, b); c.fill(); }
   c.restore();
 }
@@ -403,7 +407,25 @@ function oldWood(c, W, H, seed) {
   for (const x of [0.07, 0.93]) { c.fillStyle = '#15110f'; c.beginPath(); c.arc(W * x, 24, 8, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.25)'; c.beginPath(); c.arc(W * x - 2, 21, 2.5, 0, 7); c.fill(); } // nails
 }
 
+/** Words for a plasma cutter: holes in the plate, scorched at the edges. Letters with a middle keep it on a bridge, as a stencil does, or it would drop out. */
+function cutOut(c, text, x, y, size) {
+  c.font = `700 ${size}px ${FONT.text}`; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+  for (const [color, wide] of [['rgba(60,66,120,.55)', 0.17], ['rgba(160,96,40,.75)', 0.07]]) { c.strokeStyle = color; c.lineWidth = size * wide; c.strokeText(text, x, y); }
+  c.save(); c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fillText(text, x, y); c.restore();
+  [...text].forEach((ch, i) => { if (!/[abdegopqABDOPQR04689&]/.test(ch)) return; const left = c.measureText(text.slice(0, i)).width, w = c.measureText(ch).width; c.fillStyle = '#5b646b'; c.fillRect(x + left + w / 2 - size * 0.035, y - size * 0.79, size * 0.07, size * (/[gpqQ]/.test(ch) ? 1.02 : 0.83)); });
+}
+function plateSteel(c, W, H, r) {
+  c.clearRect(0, 0, W, H); const g = c.createLinearGradient(0, 0, W * 0.3, H); g.addColorStop(0, '#68727a'); g.addColorStop(0.5, '#566068'); g.addColorStop(1, '#5f6971'); c.fillStyle = g; c.beginPath(); c.roundRect(3, 3, W - 6, H - 6, r); c.fill(); c.save(); c.clip();
+  let s = 77; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 160; i++) { c.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(10,16,20,.07)'; c.fillRect(rnd() * W - 60, rnd() * H, 60 + rnd() * 400, 1 + rnd() * 2); } c.restore();
+  c.save(); c.globalCompositeOperation = 'destination-out'; for (const x of [r + 6, W - r - 6]) for (const y of H > 200 ? [r + 6, H - r - 6] : [r + 2]) { c.beginPath(); c.arc(x, y, H > 200 ? 13 : 8, 0, 7); c.fill(); } c.restore(); // bolt holes
+}
+/** The project's name, cut out of the big plate over the aisle. */
+export function drawPlate(c, W, H, f) {
+  plateSteel(c, W, H, 30); let size = 176; c.font = `700 ${size}px ${FONT.text}`; const wide = c.measureText(f.project).width; if (wide > W - 170) size = Math.max(70, size * (W - 170) / wide); c.font = `700 ${size}px ${FONT.text}`; const name = fit(c, f.project, W - 170); cutOut(c, name, (W - c.measureText(name).width) / 2, H / 2 + size * 0.36, size);
+}
+
 export function drawDept(c, W, H, d, n) {
+  if (is('fab')) { plateSteel(c, W, H, 20); c.save(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = d.color; c.fillRect(0, H - 15, W, 15); c.restore(); cutOut(c, d.name, 52, 104, 96); if (n) { const t = `${n} here`; c.font = `700 58px ${FONT.text}`; cutOut(c, t, W - 52 - c.measureText(t).width, 98, 58); } return; }
   const wood = is('dungeon'), ink = wood ? '#f7ebcd' : INK, side = wood ? 84 : 40; if (wood) oldWood(c, W, H, d.name.length + d.name.charCodeAt(0)); else { c.fillStyle = tint(d.color, 0.28); c.fillRect(0, 0, W, H); } set(c, wood ? 86 : 92, FONT.hand, ink);
   if (wood) { const w = c.measureText(d.name).width; c.strokeStyle = d.color; c.lineWidth = 8; c.beginPath(); c.moveTo(side, 121); c.bezierCurveTo(side + w * 0.3, 115, side + w * 0.6, 125, side + w + 14, 118); c.stroke(); } // a lick of the department's paint
   c.fillText(d.name, side, wood ? 98 : 102);

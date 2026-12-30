@@ -3,6 +3,8 @@ import * as THREE from './vendor/three.min.js';
 import { AMBER, DEPTS, FONT, INK, colorOf, drawPaper, drawTag, drawWords, words } from './draw.js';
 import { Chains, lord, sack, sleeve } from './costumes.js';
 import { CAGES } from './dungeon.js';
+import { TALL, layout } from './fabshop.js';
+import { Overalls, goggles, mask } from './overalls.js';
 import { pastime } from './pastimes.js';
 import { is } from './theme.js';
 import { DOOR, SIT, STAGE, THRONE, deskAt, sheet } from './world.js';
@@ -48,12 +50,15 @@ function logoCap(img) {
   g.computeVertexNormals(); const cap = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4 })); cap.rotation.x = -0.24; return cap; // tipped up, clear of the paper
 }
 
-// ---- places in the dungeon's cages, for agents whose job is done
+// ---- where agents go when their job is done: a cage in the dungeon, or a bit of metalwork in the fab shop
 const cells = new Map(); // 'cage:spot:layer' to whoever is in it
+const FIRST = ['weld', 'wheel', 'planish', 'spanner', 'hammer', 'shrink', 'buff']; // which fab shop jobs get taken first
 /** The nearest cage with room. When all are full, people pile up. */
 function lockUp(who, from) {
-  const near = CAGES.map((cage, i) => ({ cage, i, far: Math.hypot(cage.gate.x - from.x, cage.gate.z - from.z) })).sort((a, b) => a.far - b.far);
-  for (let layer = 0; ; layer++) for (const { cage, i } of near) for (const [n, [x, z]] of cage.spots.entries()) { const key = `${i}:${n}:${layer}`; if (!cells.has(key)) { cells.set(key, who); return { key, cage, at: new THREE.Vector3(x, who.r * 1.1 + layer * 1.15, z) }; } }
+  const near = (who.fab ? layout().areas : CAGES).map((cage, i) => ({ cage, i, far: Math.hypot(cage.gate.x - from.x, cage.gate.z - from.z) })).sort((a, b) => a.far - b.far);
+  const spots = near.flatMap(({ cage, i, far }) => cage.spots.map(([x, z, job], n) => ({ cage, i, n, x, z, job, far })));
+  if (who.fab) { const rank = s => (FIRST.indexOf(s.job.job) + 1 || FIRST.length + 1) + (s.cage.last ? 9 : 0); spots.sort((a, b) => rank(a) - rank(b) || a.far - b.far); } // the best machines fill first, and sweeping up comes last
+  for (let layer = 0; ; layer++) for (const { cage, i, n, x, z, job } of spots) { const key = `${i}:${n}:${layer}`; if (!cells.has(key)) { cells.set(key, who); return { key, cage, job, at: new THREE.Vector3(x, (who.fab ? TALL : who.r * 1.1) + layer * 1.15, z) }; } }
 }
 const letOut = who => { for (const [key, p] of cells) if (p === who) cells.delete(key); };
 
@@ -64,7 +69,7 @@ export class Person {
     this.skin = new THREE.MeshStandardMaterial({ roughness: 0.42 }); this.ball = mesh(G.ball, this.skin, 0, 0, 0); this.ball.castShadow = true; this.ball.userData.open = { type: 'person', id: this.id }; this.body.add(this.ball);
     this.face = new THREE.Group(); this.eyes = [-1, 1].map(s => { const e = mesh(G.dot, black, s * 0.33, 0.12, 0.93, [0.1, 0.16, 0.06]); const shine = mesh(G.dot, white, 0.3, 0.42, 0.85, 0.26); e.add(shine); this.face.add(e, mesh(G.dot, blush, s * 0.58, -0.14, 0.8, [0.13, 0.08, 0.05])); return e; });
     this.mouth = mesh(G.smile, black, 0, -0.08, 0.95); this.mouth.rotation.z = -Math.PI * 0.86; this.oh = mesh(G.dot, black, 0, -0.26, 0.95, [0.1, 0.13, 0.05]); this.face.add(this.mouth, this.oh);
-    this.dungeon = is('dungeon'); if (this.main && logo) this.body.add(logoCap(logo)); else this.body.add(this.face);
+    this.dungeon = is('dungeon'); this.fab = is('fab'); this.away = this.dungeon || this.fab; this.tall = this.fab && !this.main ? TALL : this.r; if (this.fab) this.suit = new Overalls(this.root, { main: this.main, skin: this.skin }); if (this.main && logo) this.body.add(logoCap(logo)); else this.body.add(this.face);
     this.hand = new THREE.Group(); const fist = mesh(G.dot, this.skin, 0, 0, 0, 0.13 * (this.main ? 1.5 : 1)); fist.castShadow = true; const pencil = new THREE.Group(); pencil.add(mesh(G.pencil, wood, 0, 0.05, 0), mesh(G.tip, black, 0, -0.2, 0)); pencil.children[1].rotation.x = Math.PI; pencil.rotation.set(0.5, 0, -0.5); pencil.scale.setScalar(this.main ? 1.5 : 1); this.hand.add(fist, pencil); this.root.add(this.hand); if (this.dungeon && this.main) this.hand.add(sleeve()); if (this.dungeon && !this.main) this.chains = new Chains(scene);
     this.mark = this.sprite(128, 160, (c, W, H) => { c.fillStyle = AMBER; c.beginPath(); c.roundRect(8, 8, W - 16, H - 40, 34); c.fill(); c.beginPath(); c.moveTo(44, H - 36); c.lineTo(64, H - 6); c.lineTo(84, H - 36); c.fill(); c.fillStyle = INK; c.font = '700 92px Atkinson, sans-serif'; c.textAlign = 'center'; c.fillText('!', W / 2, 98); }, 0.75); this.mark.visible = false;
     this.tag = this.sprite(420, 140, () => {}, 1); this.tag.material.depthTest = true; this.tagSheet = this.tag.userData.sheet;
@@ -75,7 +80,7 @@ export class Person {
     const back = mesh(new THREE.RoundedBoxGeometry(pw + 0.12, ph + 0.12, 0.05, 2, 0.02), new THREE.MeshStandardMaterial({ color: '#c9a877', roughness: 0.8 }), 0, 0, -0.035); back.castShadow = true;
     const front = mesh(new THREE.PlaneGeometry(pw, ph), this.paper.material, 0, 0, 0); front.userData.open = { type: 'person', id: this.id }; this.front = front; const clip = mesh(new THREE.RoundedBoxGeometry(0.34, 0.12, 0.06, 2, 0.02), black, 0, ph / 2, 0.02);
     this.board.add(back, front, clip); this.board.rotation.x = -a; this.lean = { y: y0 + Math.cos(a) * ph / 2, z: z0 - Math.sin(a) * ph / 2 }; scene.add(this.board);
-    if (!this.main) { this.pole = mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.1, 12), black, 0, 0.55, 0); scene.add(this.pole); }
+    if (!this.main) { this.pole = mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.1, 12), black, 0, 0.55, 0); scene.add(this.pole); if (this.fab) this.pole.add(mesh(new THREE.BoxGeometry(0.7, 0.6, 0.5), wood, 0, 0.2, -0.85)); }
 
     this.at = arriving ? DOOR.clone() : null; this.path = []; this.leaving = false; this.pop = 0; this.update(data);
   }
@@ -84,19 +89,19 @@ export class Person {
 
   update(data) {
     const before = this.data; this.data = data; const home = deskAt(data.desk, this.main); const key = `${home.x},${home.z}`;
-    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
-    const over = this.dungeon && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
+    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.fab ? (this.main ? (face ? mask() : null) : goggles()) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
+    const over = this.away && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
     if (moved) {
-      this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
+      this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : this.fab ? 0.55 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
       this.board.position.set(home.x, home.y + this.lean.y, home.z + this.lean.z); if (this.pole) { this.pole.position.set(home.x, 0.4, home.z - 0.1); this.pole.visible = !!home.stand; }
       go = !over;
     }
     if (over && !this.cell) { this.cell = lockUp(this, home); go = true; } else if (!over && this.cell) { letOut(this); this.cell = null; go = true; }
-    if (go) { if (!this.at) { this.at = (this.cell?.at || this.home.seat).clone(); this.seated = true; } else if (this.cell) this.walkToCell(); else this.walkHome(was); }
+    if (go) { this.suit?.take(this.cell?.job || null); if (!this.at) { this.at = (this.cell?.at || this.home.seat).clone(); this.seated = true; } else if (this.cell) this.walkToCell(); else this.walkHome(was); }
     const tag = `${data.name}|${data.label}|${data.status}`; if (tag !== this.tagText) { this.tagText = tag; this.tagSheet.paint((c, W, H) => drawTag(c, W, H, data)); }
     if (before && before.status !== data.status && data.status === 'done') this.pop = 1;
     // out of tokens, out comes the bowl. Finished, and it's phones, face masks and cold drinks, taking turns along the desks
-    const turn = ((data.desk?.seat || 0) + Object.keys(DEPTS).indexOf(data.dept) + 1) % 3; this.play(data.limit ? 'beg' : data.status === 'done' && !this.main && !this.dungeon ? ['phone', 'spa', 'drink'][turn] : null);
+    const turn = ((data.desk?.seat || 0) + Object.keys(DEPTS).indexOf(data.dept) + 1) % 3; this.play(data.limit ? 'beg' : data.status === 'done' && !this.main && !this.away ? ['phone', 'spa', 'drink'][turn] : null);
     this.stale = true;
   }
 
@@ -114,7 +119,7 @@ export class Person {
   walkHome(cell) { if (cell) { const out = this.wayOut(cell), s = this.home.seat, aisle = this.home.z - 2.2; this.seated = false; this.path = [...out, new THREE.Vector3(out.at(-1).x, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; return; } const aisle = this.home.z + 2.1 > 15.5 ? this.home.z - 2 : this.home.z - 2.2, s = this.home.seat; this.seated = false; this.path = this.main ? [s.clone()] : [new THREE.Vector3(Math.sign(s.x) * 2.05, 0, this.at.z), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; }
   leave() { if (this.leaving) return; this.leaving = true; if (this.mode !== 'phone') this.play(null); // still scrolling on the way out
     this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()];
-    if (this.cell) { const [out] = this.wayOut(this.cell); this.path = [out, new THREE.Vector3(0, 0, out.z), DOOR.clone()]; letOut(this); this.cell = null; } }
+    this.suit?.take(null); if (this.cell) { const [out] = this.wayOut(this.cell); this.path = [out, new THREE.Vector3(0, 0, out.z), DOOR.clone()]; letOut(this); this.cell = null; } }
 
   paint(floor) { this.stale = false; this.painted = performance.now(); this.paper.paint((c, W, H) => { this.spots = drawPaper(c, W, H, this.data, floor); }); }
   nod() { this.pop = 1; }
@@ -129,26 +134,27 @@ export class Person {
     if (this.path.length) {
       const to = this.path[0], step = 6.5 * dt, dx = to.x - this.at.x, dz = to.z - this.at.z, left = Math.hypot(dx, dz), last = this.path.length === 1 && !this.leaving;
       if (left <= step) { this.at.set(to.x, this.at.y, to.z); this.path.shift(); if (!this.path.length) { if (this.leaving) return true; this.seated = true; this.nod(); } } else { this.at.x += dx / left * step; this.at.z += dz / left * step; }
-      this.at.y = ease(this.at.y, last ? to.y : r, dt, 7); hop = still ? 0 : Math.abs(Math.sin(this.t * 9)) * 0.34; turn = Math.atan2(dx, dz); tilt = 0.12;
+      this.at.y = ease(this.at.y, last ? to.y : this.tall, dt, 7); hop = still ? 0 : Math.abs(Math.sin(this.t * 9)) * 0.34; turn = Math.atan2(dx, dz); tilt = 0.12;
     } else if (this.seated) {
       this.at.lerp(this.cell?.at || this.home.seat, 1 - Math.exp(-8 * dt));
       if (!still) { if (s === 'working') { nodX = 0.16 + Math.sin(this.t * 5) * 0.025; hop = Math.abs(Math.sin(this.t * 5)) * 0.03; } else if (s === 'needs-you') { hop = Math.max(0, Math.sin(this.t * 4.5)) * 0.24; } else if (s === 'thinking' || s === 'waiting') { nodX = -0.14; tilt = Math.sin(this.t * 0.9) * 0.1; hop = Math.sin(this.t * 1.6) * 0.03; } else hop = Math.sin(this.t * 1.3) * 0.025; }
       if (s === 'needs-you' || s === 'idle' || s === 'done') turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); // looks up at visitors
-      if (this.cell) turn = Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z); // watches you go by
+      if (this.cell?.job) { turn = this.cell.job.face; hop = 0; } else if (this.cell) turn = Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z); // watches you go by
     }
     const fun = this.seated && this.fun?.pose(still ? 0.4 : this.t); if (fun) { nodX = fun.lean || 0; tilt = fun.tilt || 0; hop = (still ? 0 : fun.hop || 0) + (fun.rise || 0); if (!fun.follow) turn = fun.turn || 0; else turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); if (fun.breath) this.body.scale.setScalar(r * fun.breath); if (fun.mouth) this.mouth.position.z = fun.mouth; }
+    if (this.suit) { const how = this.path.length ? 'walk' : this.fun ? 'beg' : this.cell ? 'work' : 'desk', pose = this.suit.frame(dt, this.t, this.body.rotation.y, how, this.hand.position, still); if (how === 'walk') { hop *= 0.25; tilt = 0.05; } if (pose) { nodX = pose.lean; tilt = pose.tilt || 0; turn += pose.look || 0; } }
     this.pop = Math.max(0, this.pop - dt * 1.6); if (!still) hop += Math.sin(this.pop * Math.PI) * 0.5;
     this.root.position.set(this.at.x, this.at.y + hop, this.at.z);
     const diff = Math.atan2(Math.sin(turn - this.body.rotation.y), Math.cos(turn - this.body.rotation.y)); this.body.rotation.y += diff * (1 - Math.exp(-7 * dt)); this.body.rotation.x = ease(this.body.rotation.x, nodX + (this.path.length ? tilt : 0), dt, 6); this.body.rotation.z = ease(this.body.rotation.z, this.path.length ? 0 : tilt, dt, 4);
 
     // face
     this.blink -= dt; if (this.blink < -0.12) this.blink = 1.8 + Math.random() * 4;
-    const shut = this.blink < 0, happy = s === 'done' && !fun && !this.cell, glum = s === 'failed' || !!this.cell, look = fun ? fun.gaze || 0 : s === 'thinking' || s === 'waiting' ? 0.07 : 0, wide = fun?.eyes ?? 1;
+    const shut = this.blink < 0, happy = s === 'done' && !fun && !this.cell, glum = s === 'failed' || (!!this.cell && this.dungeon), look = fun ? fun.gaze || 0 : s === 'thinking' || s === 'waiting' ? 0.07 : 0, wide = fun?.eyes ?? 1;
     for (const e of this.eyes) { e.visible = wide > 0; e.scale.set(0.1 * Math.max(1, wide * 0.9), shut ? 0.02 : happy ? 0.05 : 0.16 * wide, 0.06); e.children[0].scale.setScalar(0.26 * (fun?.shine || 1)); e.position.y = ease(e.position.y, 0.12 + look, dt, 8); }
     this.oh.visible = s === 'needs-you'; this.mouth.visible = !this.oh.visible; this.mouth.rotation.z = glum ? Math.PI * 0.14 : -Math.PI * 0.86; this.mouth.position.y = glum ? -0.42 : -0.08; this.mouth.scale.setScalar(happy || this.mode === 'spa' ? 1.25 : this.mode === 'beg' ? 0.8 + Math.sin(this.t * 11) * 0.04 : 1);
 
     // hand and pencil: busy hands write along the top of the paper
-    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length && !this.fun; if (this.chains) { this.chains.mesh.visible = !!this.seated && !this.cell; if (this.chains.mesh.visible) this.chains.hang(this.root.position, r, this.body.rotation.y, this.home); } if (!still) this.hat?.userData.tick?.(this.t); const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
+    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length && !this.fun && !(this.fab && this.cell); if (this.chains) { this.chains.mesh.visible = !!this.seated && !this.cell; if (this.chains.mesh.visible) this.chains.hang(this.root.position, r, this.body.rotation.y, this.home); } if (!still) this.hat?.userData.tick?.(this.t); const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
     this.hand.position.set(ease(this.hand.position.x, hx, dt, 10), ease(this.hand.position.y, hy, dt, 10), ease(this.hand.position.z, hz, dt, 10)); this.hand.children[1].visible = s !== 'needs-you' && s !== 'done';
 
     // tags stay readable from a distance, and step aside when you are close enough to read the paper
@@ -158,7 +164,7 @@ export class Person {
     return false;
   }
 
-  dispose() { letOut(this); this.chains?.dispose(); this.fun?.done(); const shared = Object.values(G); for (const g of [this.root, this.board]) g.traverse(o => { if (o.isMesh && !shared.includes(o.geometry)) o.geometry.dispose(); }); this.bubble?.userData.sheet.map.dispose(); this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); this.words?.userData.sheet.map.dispose(); }
+  dispose() { letOut(this); this.chains?.dispose(); this.suit?.dispose(); this.fun?.done(); const shared = Object.values(G); for (const g of [this.root, this.board]) g.traverse(o => { if (o.isMesh && !shared.includes(o.geometry)) o.geometry.dispose(); }); this.bubble?.userData.sheet.map.dispose(); this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); this.words?.userData.sheet.map.dispose(); }
 }
 
 // ---------------------------------------------------------------- letters
