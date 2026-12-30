@@ -1,6 +1,7 @@
 // The people: Claude, the agents, the sheet of paper in front of each one, and the letters they send each other.
 import * as THREE from './vendor/three.min.js';
-import { AMBER, INK, colorOf, drawPaper, drawTag } from './draw.js';
+import { AMBER, DEPTS, FONT, INK, colorOf, drawPaper, drawTag, drawWords, words } from './draw.js';
+import { pastime } from './pastimes.js';
 import { DOOR, SIT, STAGE, THRONE, deskAt, sheet } from './world.js';
 
 const black = new THREE.MeshStandardMaterial({ color: INK, roughness: 0.25 }), white = new THREE.MeshBasicMaterial({ color: '#ffffff' }), gold = new THREE.MeshStandardMaterial({ color: AMBER, roughness: 0.35, metalness: 0.35 });
@@ -55,6 +56,7 @@ export class Person {
     this.hand = new THREE.Group(); const fist = mesh(G.dot, this.skin, 0, 0, 0, 0.13 * (this.main ? 1.5 : 1)); fist.castShadow = true; const pencil = new THREE.Group(); pencil.add(mesh(G.pencil, wood, 0, 0.05, 0), mesh(G.tip, black, 0, -0.2, 0)); pencil.children[1].rotation.x = Math.PI; pencil.rotation.set(0.5, 0, -0.5); pencil.scale.setScalar(this.main ? 1.5 : 1); this.hand.add(fist, pencil); this.root.add(this.hand);
     this.mark = this.sprite(128, 160, (c, W, H) => { c.fillStyle = AMBER; c.beginPath(); c.roundRect(8, 8, W - 16, H - 40, 34); c.fill(); c.beginPath(); c.moveTo(44, H - 36); c.lineTo(64, H - 6); c.lineTo(84, H - 36); c.fill(); c.fillStyle = INK; c.font = '700 92px Atkinson, sans-serif'; c.textAlign = 'center'; c.fillText('!', W / 2, 98); }, 0.75); this.mark.visible = false;
     this.tag = this.sprite(420, 140, () => {}, 1); this.tag.material.depthTest = true; this.tagSheet = this.tag.userData.sheet;
+    if (this.main) { this.words = this.sprite(1120, 470, () => {}, 1.4); this.words.material.depthTest = true; this.words.center.set(0.03, 0.02); this.words.userData.open = { type: 'talk' }; } // the tail points at him
 
     const [pw, ph, cw, ch] = this.main ? [3.1, 1.654, 1728, 922] : [2.04, 1.069, 1344, 704];
     this.paper = sheet(cw, ch, { side: THREE.DoubleSide }); this.board = new THREE.Group(); const lift = this.main ? 25 : 32, a = THREE.MathUtils.degToRad(lift), y0 = this.main ? 0.94 : 0.79, z0 = this.main ? 0.62 : 0.4;
@@ -78,14 +80,27 @@ export class Person {
     }
     const tag = `${data.name}|${data.label}|${data.status}`; if (tag !== this.tagText) { this.tagText = tag; this.tagSheet.paint((c, W, H) => drawTag(c, W, H, data)); }
     if (before && before.status !== data.status && data.status === 'done') this.pop = 1;
+    // out of tokens, out comes the bowl. Finished, and it's phones, face masks and cold drinks, taking turns along the desks
+    const turn = ((data.desk?.seat || 0) + Object.keys(DEPTS).indexOf(data.dept) + 1) % 3; this.play(data.limit ? 'beg' : data.status === 'done' && !this.main ? ['phone', 'spa', 'drink'][turn] : null);
     this.stale = true;
   }
 
-  walkHome() { const aisle = this.home.z + 2.1 > 15.5 ? this.home.z - 2 : this.home.z - 2.2, s = this.home.seat; this.seated = false; this.path = this.main ? [s.clone()] : [new THREE.Vector3(Math.sign(s.x) * 2.05, 0, this.at.z), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; }
-  leave() { if (this.leaving) return; this.leaving = true; this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()]; }
+  play(mode) {
+    if (mode === this.mode) return; const old = this.fun; if (old) { this.body.remove(old.body); if (old.root) this.root.remove(old.root); old.done(); }
+    this.mode = mode; const fun = this.fun = mode ? pastime(mode, this.skin, this.main) : null; if (this.hat) this.hat.visible = !fun?.bare && !(mode === 'drink' && this.data.dept === 'research'); if (this.bubble) this.bubble.visible = false; this.body.scale.setScalar(this.r); this.mouth.position.z = 0.95;
+    if (!fun) return; this.body.add(fun.body); if (fun.root) { fun.root.scale.setScalar(this.r); this.root.add(fun.root); }
+    if (mode === 'beg' && !this.main) this.bubble ||= this.sprite(820, 250, (c, W, H) => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(6, 6, W - 12, H - 62, 44); c.fill(); c.beginPath(); c.moveTo(W / 2 - 34, H - 60); c.lineTo(W / 2, H - 8); c.lineTo(W / 2 + 34, H - 60); c.fill(); c.fillStyle = INK; c.textAlign = 'center'; c.font = `76px ${FONT.hand}`; c.fillText('Please, sir, may I have', W / 2, 88); c.fillText('some more… tokens?', W / 2, 164); }, 0.8);
+  }
 
-  paint(floor) { this.stale = false; this.painted = performance.now(); this.paper.paint((c, W, H) => drawPaper(c, W, H, this.data, floor)); }
+  walkHome() { const aisle = this.home.z + 2.1 > 15.5 ? this.home.z - 2 : this.home.z - 2.2, s = this.home.seat; this.seated = false; this.path = this.main ? [s.clone()] : [new THREE.Vector3(Math.sign(s.x) * 2.05, 0, this.at.z), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, aisle), new THREE.Vector3(s.x, 0, aisle), s.clone()]; }
+  leave() { if (this.leaving) return; this.leaving = true; if (this.mode !== 'phone') this.play(null); // still scrolling on the way out
+    this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()]; }
+
+  paint(floor) { this.stale = false; this.painted = performance.now(); this.paper.paint((c, W, H) => { this.spots = drawPaper(c, W, H, this.data, floor); }); }
   nod() { this.pop = 1; }
+
+  /** Keeps Claude's speech bubble up to date. */
+  speak(talk) { const key = JSON.stringify([words(this.data), this.data.status, talk?.notes.at(-1)]); if (key === this.spoken) return; this.spoken = key; this.words.userData.sheet.paint((c, W, H) => drawWords(c, W, H, this.data, talk)); }
 
   /** Moves everything one frame. Returns true once someone who is leaving has gone. */
   frame(dt, camera, far) {
@@ -100,27 +115,29 @@ export class Person {
       if (!still) { if (s === 'working') { nodX = 0.16 + Math.sin(this.t * 5) * 0.025; hop = Math.abs(Math.sin(this.t * 5)) * 0.03; } else if (s === 'needs-you') { hop = Math.max(0, Math.sin(this.t * 4.5)) * 0.24; } else if (s === 'thinking' || s === 'waiting') { nodX = -0.14; tilt = Math.sin(this.t * 0.9) * 0.1; hop = Math.sin(this.t * 1.6) * 0.03; } else hop = Math.sin(this.t * 1.3) * 0.025; }
       if (s === 'needs-you' || s === 'idle' || s === 'done') turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); // looks up at visitors
     }
+    const fun = this.seated && this.fun?.pose(still ? 0.4 : this.t); if (fun) { nodX = fun.lean || 0; tilt = fun.tilt || 0; hop = (still ? 0 : fun.hop || 0) + (fun.rise || 0); if (!fun.follow) turn = fun.turn || 0; else turn = THREE.MathUtils.clamp(Math.atan2(camera.position.x - this.at.x, camera.position.z - this.at.z), -0.9, 0.9); if (fun.breath) this.body.scale.setScalar(r * fun.breath); if (fun.mouth) this.mouth.position.z = fun.mouth; }
     this.pop = Math.max(0, this.pop - dt * 1.6); if (!still) hop += Math.sin(this.pop * Math.PI) * 0.5;
     this.root.position.set(this.at.x, this.at.y + hop, this.at.z);
     const diff = Math.atan2(Math.sin(turn - this.body.rotation.y), Math.cos(turn - this.body.rotation.y)); this.body.rotation.y += diff * (1 - Math.exp(-7 * dt)); this.body.rotation.x = ease(this.body.rotation.x, nodX + (this.path.length ? tilt : 0), dt, 6); this.body.rotation.z = ease(this.body.rotation.z, this.path.length ? 0 : tilt, dt, 4);
 
     // face
     this.blink -= dt; if (this.blink < -0.12) this.blink = 1.8 + Math.random() * 4;
-    const shut = this.blink < 0, happy = s === 'done', look = s === 'thinking' || s === 'waiting' ? 0.07 : 0;
-    for (const e of this.eyes) { e.scale.y = shut ? 0.02 : happy ? 0.05 : 0.16; e.position.y = ease(e.position.y, 0.12 + look, dt, 8); }
-    this.oh.visible = s === 'needs-you'; this.mouth.visible = !this.oh.visible; this.mouth.rotation.z = s === 'failed' ? Math.PI * 0.14 : -Math.PI * 0.86; this.mouth.position.y = s === 'failed' ? -0.42 : -0.08; this.mouth.scale.setScalar(happy ? 1.25 : 1);
+    const shut = this.blink < 0, happy = s === 'done' && !fun, look = fun ? fun.gaze || 0 : s === 'thinking' || s === 'waiting' ? 0.07 : 0, wide = fun?.eyes ?? 1;
+    for (const e of this.eyes) { e.visible = wide > 0; e.scale.set(0.1 * Math.max(1, wide * 0.9), shut ? 0.02 : happy ? 0.05 : 0.16 * wide, 0.06); e.children[0].scale.setScalar(0.26 * (fun?.shine || 1)); e.position.y = ease(e.position.y, 0.12 + look, dt, 8); }
+    this.oh.visible = s === 'needs-you'; this.mouth.visible = !this.oh.visible; this.mouth.rotation.z = s === 'failed' ? Math.PI * 0.14 : -Math.PI * 0.86; this.mouth.position.y = s === 'failed' ? -0.42 : -0.08; this.mouth.scale.setScalar(happy || this.mode === 'spa' ? 1.25 : this.mode === 'beg' ? 0.8 + Math.sin(this.t * 11) * 0.04 : 1);
 
     // hand and pencil: busy hands write along the top of the paper
-    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length; const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
+    const side = r * 1.12, busy = this.seated && s === 'working'; this.hand.visible = !this.path.length && !this.fun; const hx = busy ? r * (0.84 + Math.sin(this.t * 2.1) * 0.3) : side, hy = busy ? -r * 0.4 + Math.sin(this.t * 17) * 0.035 : s === 'needs-you' ? r * 0.9 + Math.sin(this.t * 8) * 0.1 : -r * 0.3, hz = busy ? r * 1.12 : r * 0.35;
     this.hand.position.set(ease(this.hand.position.x, hx, dt, 10), ease(this.hand.position.y, hy, dt, 10), ease(this.hand.position.z, hz, dt, 10)); this.hand.children[1].visible = s !== 'needs-you' && s !== 'done';
 
     // tags stay readable from a distance, and step aside when you are close enough to read the paper
-    const away = camera.position.distanceTo(this.root.position), top = r * (this.main ? 1.72 : 1.45); this.mark.visible = s === 'needs-you'; this.mark.position.y = top + 0.42; const up = far ? 1.65 : 1; const show = far || (!this.main && (away > 9 || (this.path.length > 0 && away > 4.5))); this.tag.visible = show;
+    const away = camera.position.distanceTo(this.root.position), top = r * (this.main ? 1.72 : 1.45); this.mark.visible = s === 'needs-you'; this.mark.position.y = top + 0.42; const up = far ? 1.65 : 1; const show = far || (!this.main && (away > 9 || (this.path.length > 0 && away > 4.5))); this.tag.visible = show; if (this.bubble) { const k = THREE.MathUtils.clamp(away * 0.14, 0.5, 0.9); this.bubble.visible = this.mode === 'beg' && this.seated && !show && away < 11 && away > 3.7; this.bubble.scale.set(k * this.bubble.userData.k, k, 1); this.bubble.position.y = r * 1.12 + k / 2; }
+    if (this.words) { const k = 1.4 * THREE.MathUtils.clamp(away / 7.8, 0.7, 1.3); this.words.visible = !far; this.words.scale.set(k * this.words.userData.k, k, 1); this.words.position.set(r * 1.02, r * 0.16 - hop, r * 0.75); }
     if (show) { const k = THREE.MathUtils.clamp(away * 0.036, 0.42, this.main ? 1.25 : 1.02); this.tag.scale.set(k * this.tag.userData.k, k, 1); this.tag.position.y = top + k / 2 * up; if (this.mark.visible) this.mark.position.y = top + (k + 0.38) * up; }
     return false;
   }
 
-  dispose() { this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); }
+  dispose() { this.fun?.done(); const shared = Object.values(G); for (const g of [this.root, this.board]) g.traverse(o => { if (o.isMesh && !shared.includes(o.geometry)) o.geometry.dispose(); }); this.bubble?.userData.sheet.map.dispose(); this.scene.remove(this.root, this.board); if (this.pole) this.scene.remove(this.pole); this.paper.map.dispose(); this.paper.material.dispose(); this.tagSheet.map.dispose(); this.words?.userData.sheet.map.dispose(); }
 }
 
 // ---------------------------------------------------------------- letters

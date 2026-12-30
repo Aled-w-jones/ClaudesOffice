@@ -13,7 +13,50 @@ export function clean(text, max = 400) {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
 }
 
+/** Markdown marks are noise on a sheet of paper, so take them off. */
+export const plain = text => String(text ?? '').replace(/^\s*```.*$/gm, '').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__)(?=\S)(.+?)\1/gs, '$2').replace(/(^|[\s(])[*_](?=\S)([^*_\n]+)[*_](?=$|[\s).,;:!?])/gm, '$1$2').replace(/`([^`\n]+)`/g, '$1').replace(/\[([^\]\n]+)\]\((?:[^()\n]|\([^()\n]*\))+\)/g, '$1').replace(/^(\s*)[-*]\s+/gm, '$1• ');
+
 export const oneLine = (text, max = 120) => clean(String(text ?? '').replace(/\s+/g, ' '), max);
+
+// ---- what Claude Code and the editor wrap round your words, such as the file you have open
+
+const file = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+const attr = (name, attrs) => new RegExp(`\\b${name}="([^"]*)"`).exec(attrs || '')?.[1] || '';
+/** Each gives a tag to show, or false to leave out something that was never meant for you, or null if this isn't the wrapper it looks like. */
+const WRAPPERS = {
+  ide_opened_file: body => { const m = /^\s*The user opened (?:the )?file (.+?)(?: in (?:the )?(?:IDE|editor)\b[\s\S]*|\.?\s*)$/.exec(body); return m && { kind: 'Open file', label: file(m[1]), title: m[1] }; },
+  ide_selection: body => {
+    const m = /^\s*The user selected (?:the )?(?:lines? (\d+)(?: to (\d+))? )?from (.+?)(?::(?=\s|$)|\n|$)/.exec(body); if (!m) return null;
+    const [, from, to, path] = m; return { kind: 'Selection', label: file(path) + (!from ? '' : !to || to === from ? `, line ${from}` : `, lines ${from} to ${to}`), title: path };
+  },
+  ide_diagnostics: body => { if (!/^\s*\[/.test(body)) return null; const n = body.match(/"message"\s*:/g)?.length || 0; return { kind: 'Problems', label: n === 1 ? '1 from your editor' : `${n || 'Some'} from your editor`, title: [...body.matchAll(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join('\n') }; },
+  terminal: (body, attrs) => (attr('name', attrs) ? { kind: 'Terminal', label: attr('name', attrs), title: body.trim() } : null),
+  browser: (body, attrs) => (/tabId=/.test(attrs) ? { kind: 'Browser', label: body.trim() || 'Chrome tab', title: body.trim() } : null),
+  pasted_content: body => { const n = body.trim().split('\n').length; return { kind: 'Pasted', label: n === 1 ? '1 line' : `${n} lines`, title: body.trim() }; },
+  browser_instruction: () => false, 'system-reminder': () => false,
+};
+const names = Object.keys(WRAPPERS).filter(n => n !== 'pasted_content').join('|');
+// A paste ends at the closing tag with its own id, so whatever is inside it is left alone.
+const WRAPPED = new RegExp(`<(pasted_content)(\\s[^<>]*)?>([\\s\\S]*?)</\\1\\2>|<(${names})(\\s[^<>]*)?>([\\s\\S]*?)</\\4>`, 'g');
+// The same, for a saved copy that was shortened before it reached the closing tag.
+const CUT = new RegExp(`<(pasted_content|${names})(\\s[^<>]*)?>([^]*)…$`);
+
+/**
+ * Splits a prompt into your own words and tags for what was wrapped round them. Anything else in angle brackets is yours, and stays as you typed it.
+ * @returns {{text: string, tags: {kind: string, label: string, title: string}[]}} `text` is never empty unless the prompt was, or `bare` is set
+ */
+export function yourWords(prompt, { cut = false, bare = false } = {}) {
+  const tags = [], raw = String(prompt ?? ''); let paste = '', found = false;
+  const swap = (all, name, attrs, body) => {
+    const t = WRAPPERS[name](body, attrs); if (t === null) return all;
+    found = true; if (t) tags.push({ kind: t.kind, label: oneLine(t.label, 80), title: clean(t.title, 400) }); if (name === 'pasted_content') paste ||= body.trim(); return '';
+  };
+  let text = raw.replace(WRAPPED, (all, p, pa, pb, n, na, nb) => swap(all, p || n, p ? pa : na, p ? pb : nb));
+  if (cut) text = text.replace(CUT, swap);
+  if (!found) return { text: raw, tags };
+  text = text.replace(/[ \t]*\n(?:[ \t]*\n)+/g, '\n\n').trim();
+  return { text: text || (bare ? '' : paste || (tags.length ? `Shared ${tags.map(t => t.label).join(' and ')}` : '')), tags };
+}
 
 /** Path relative to the project, with forward slashes, on any OS. */
 export function shortPath(file, root = '') {
@@ -26,6 +69,18 @@ export function shortPath(file, root = '') {
 }
 
 const DOUBLE = new Set('run get set stop commit plan put cut begin scan grep strip trim drop map swap plot ship submit skip zip wrap tag dig log debug spin'.split(' '));
+
+/** Whether something stopped because the tokens ran out and, if it says, when they come back. */
+export function outOfTokens(text) {
+  const s = String(text || ''); if (!/(hit|reached) your [\w\s-]{0,24}limit|usage limit|out of (usage )?credits|rate_limit/i.test(s)) return null;
+  return { until: /resets?(?:\s+(?:at|in))?\s+([^()·|\n.]{2,40}?)\s*(?=[(·|\n.]|$)/i.exec(s)?.[1] || '' };
+}
+
+/** "3:40pm" as the next moment the clock says so, or null if it reads some other way. */
+export function nextTime(text, now = new Date()) {
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(String(text || '').trim()); if (!m) return null;
+  const d = new Date(now); d.setHours(+m[1] % 12 + (/pm/i.test(m[3]) ? 12 : 0), +(m[2] || 0), 0, 0); if (d < now) d.setDate(d.getDate() + 1); return d.getTime();
+}
 
 /** "Run the unit tests" becomes "Running the unit tests". Anything that isn't an instruction is left alone. */
 export function doing(phrase) {
@@ -61,7 +116,7 @@ export const ACTIVITY = {
   read: 'Reading code', search: 'Searching the code', web: 'Researching online', code: 'Writing code',
   test: 'Testing', docs: 'Writing docs', design: 'Styling', git: 'Working in git', install: 'Installing packages',
   build: 'Building', shell: 'Running commands', plan: 'Planning', brief: 'Briefing agents', talk: 'Sending a message', ask: 'Waiting for you',
-  tool: 'Using a tool', think: 'Thinking',
+  tool: 'Using a tool', look: 'Checking a picture', think: 'Thinking',
 };
 
 const words = s => String(s).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().trim();
@@ -78,7 +133,7 @@ export function describe(tool, input = {}, root = '') {
   const out = (now, did, kind, detail = '', file) => ({ now: oneLine(now, 160), did: oneLine(did, 160), kind, detail: clean(detail, 360), file });
 
   switch (tool) {
-    case 'Read': return out(`Reading ${f}`, `Read ${f}`, 'read', '', f);
+    case 'Read': return /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(f) ? out(`Looking at ${f}`, `Looked at ${f}`, 'look') : out(`Reading ${f}`, `Read ${f}`, 'read', '', f);
     case 'Write': return out(`Writing ${f}`, `Wrote ${f}`, fileKind(f), preview(input.content), f);
     case 'Edit': case 'MultiEdit': {
       const e = input.edits?.[0] || input;

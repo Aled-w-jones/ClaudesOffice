@@ -1,52 +1,126 @@
-// Walking, looking, flying to a desk, and the view from above.
+// Looking, walking, jumping, flying to a desk, and the view from above.
 import * as THREE from './vendor/three.min.js';
-import { ROOM } from './world.js';
+import { ROOM, STAGE } from './world.js';
 
-const EYE = 1.72, ABOVE = { y: 27, z: 24, pitch: -0.9 };
+const EYE = 2.05, ABOVE = { y: 27, z: 24, pitch: -0.9 };
+const WALK = 5.6, RUN = 9.5, GRAVITY = 20, LEAP = 6.9, FRICTION = 8, GRIP = 10, AIR_GRIP = 80, AIR_PUSH = 1.2, TOP = 24, STEP_UP = 0.3;
+const MOVES = /^(Key[WASDQE]|Arrow|Shift|Space)/;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+const angle = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = THREE.MathUtils.clamp;
 
 export class Walk {
-  constructor(camera, dom, blocks, onPick) {
-    Object.assign(this, { camera, dom, blocks, onPick, far: false, keys: new Set(), trip: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
-    camera.rotation.order = 'YXZ';
-    let down = null;
-    dom.addEventListener('pointerdown', e => { dom.focus({ preventScroll: true }); if (document.pointerLockElement === dom) return; down = { x: e.clientX, y: e.clientY, moved: false }; dom.setPointerCapture(e.pointerId); });
-    dom.addEventListener('pointermove', e => {
-      const locked = document.pointerLockElement === dom; if (!locked && !down) { onPick?.(e.clientX, e.clientY, true); return; }
-      if (down && !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
-      if (down) down.moved = true; this.trip = null;
-      const k = locked ? 0.0021 : 0.0042, dir = locked ? 1 : -1; this.yaw -= e.movementX * k * dir; this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * k * dir, -1.45, 1.2);
-    });
-    const up = e => { const d = down; down = null; if (e.type === 'pointerup' && (document.pointerLockElement === dom || (d && !d.moved))) onPick?.(document.pointerLockElement === dom ? this.middle() : e.clientX, document.pointerLockElement === dom ? innerHeight / 2 : e.clientY, false); };
-    dom.addEventListener('pointerup', up); dom.addEventListener('pointercancel', up);
-    dom.addEventListener('wheel', e => { e.preventDefault(); this.trip = null; const n = Math.sign(e.deltaY); if (this.far) this.pos.y = THREE.MathUtils.clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
-    addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (/^(Key[WASDQE]|Arrow|Shift)/.test(e.code)) { if (e.code.startsWith('Arrow')) e.preventDefault(); this.keys.add(e.code); if (!e.code.startsWith('Shift')) this.trip = null; } });
-    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
+  /** onPick(x, y, hover) hears where you clicked or pointed, and says whether that opened something. onLook() hears when the mouse is caught or let go. */
+  constructor(camera, dom, blocks, { onPick, onLook }) {
+    Object.assign(this, { camera, dom, blocks, onPick, onLook, far: false, keys: new Set(), trip: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
+    Object.assign(this, { feet: 0, vy: 0, grounded: true, floating: false, hops: 0, peak: 0, landed: 0 }); // jumping
+    Object.assign(this, { want: 'requestPointerLock' in dom && !matchMedia('(pointer: coarse)').matches, held: false, fails: 0, worked: false }); // mouse-look: wanted, and let go for as long as Ctrl is down
+    camera.rotation.order = 'YXZ'; this.mouse(); this.keyboard();
+    document.addEventListener('pointerlockchange', () => { if (this.caught) this.worked = true; onLook(); });
   }
 
-  step(dx, dz) {
-    const r = 0.32, X = ROOM.w / 2 - 0.6, Z = ROOM.d / 2 - 0.8, hit = (x, z) => !this.far && this.blocks.some(b => x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r);
-    const inside = hit(this.pos.x, this.pos.z), nx = THREE.MathUtils.clamp(this.pos.x + dx, -X, X), nz = THREE.MathUtils.clamp(this.pos.z + dz, -Z, this.far ? Z + 14 : Z);
-    if (inside || !hit(nx, this.pos.z)) this.pos.x = nx; if (inside || !hit(this.pos.x, nz)) this.pos.z = nz;
+  // ---------------------------------------------------------------- the mouse
+
+  get caught() { return document.pointerLockElement === this.dom; }
+
+  /** Catches the mouse, so that moving it looks around. Browsers only allow it after a click. */
+  catch() {
+    if (!this.want || this.caught || document.querySelector('dialog[open], #talk:not([hidden])')) return;
+    const failed = () => { if (!this.worked && ++this.fails > 1) this.want = false; this.onLook(); }; // some built-in browsers never allow it, so fall back to dragging
+    try { this.dom.requestPointerLock()?.catch?.(failed); } catch { failed(); }
   }
+
+  free() { if (this.caught) document.exitPointerLock(); }
+
+  mouse() {
+    const { dom } = this; let down = null, pressed = false;
+    dom.addEventListener('contextmenu', e => e.preventDefault());
+    dom.addEventListener('pointerdown', e => { if (e.button) return; pressed = true; dom.focus({ preventScroll: true }); if (this.caught) return; down = { x: e.clientX, y: e.clientY, moved: false }; dom.setPointerCapture(e.pointerId); });
+    dom.addEventListener('pointermove', e => {
+      if (!this.caught && !down) { this.onPick(e.clientX, e.clientY, true); return; }
+      if (this.caught ? this.trip : !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
+      if (down) { down.moved = true; this.trip = null; }
+      const k = this.caught ? 0.0021 : 0.0042, sane = v => clamp(v, -160, 160); // browsers now and then report one wild jump
+      this.yaw -= sane(e.movementX) * k; this.pitch = clamp(this.pitch - sane(e.movementY) * k, -1.45, 1.2); // the view follows the mouse: left looks left, up looks up
+    });
+    dom.addEventListener('pointerup', e => {
+      if (e.button || !pressed) return; pressed = false; const d = down; down = null;
+      if (this.caught) this.onPick(innerWidth / 2, innerHeight / 2, false);
+      else if (d && !d.moved && !this.onPick(e.clientX, e.clientY, false) && !this.held) this.catch();
+    });
+    dom.addEventListener('pointercancel', () => { down = null; pressed = false; });
+    dom.addEventListener('wheel', e => { e.preventDefault(); this.trip = null; const n = Math.sign(e.deltaY); if (this.far) this.pos.y = clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
+  }
+
+  keyboard() {
+    addEventListener('wheel', e => { if (!this.held || !e.ctrlKey) return; e.preventDefault(); const list = e.target.closest?.('.inside'); if (list) list.scrollTop += e.deltaY; }, { passive: false }); // Ctrl and the wheel would zoom the whole page
+    const guard = e => { e.preventDefault(); e.returnValue = ''; }; // Ctrl+W closes the tab, so have the browser ask first while Ctrl is down
+    const letGo = () => { this.held = false; removeEventListener('beforeunload', guard); };
+    addEventListener('keydown', e => {
+      if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.key === 'Control') { if (!e.repeat && this.caught) { this.held = true; this.keys.clear(); addEventListener('beforeunload', guard); this.free(); } return; }
+      if (e.ctrlKey && MOVES.test(e.code)) { e.preventDefault(); return; } // no save or bookmark windows popping up
+      if (e.ctrlKey || e.metaKey || e.altKey || !MOVES.test(e.code)) return;
+      if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
+      this.keys.add(e.code); if (!e.code.startsWith('Shift')) this.trip = null;
+    });
+    addEventListener('keyup', e => { this.keys.delete(e.code); if (e.key === 'Control' && this.held) { letGo(); this.catch(); this.onLook(); } });
+    addEventListener('blur', () => { letGo(); this.keys.clear(); this.onLook(); });
+  }
+
+  // ---------------------------------------------------------------- getting about
 
   /** Goes somewhere and looks a certain way. */
   visit({ x, y = EYE, z, yaw = 0, pitch = 0, far = false }) {
-    this.far = far; const to = { pos: new THREE.Vector3(x, y, z), yaw: this.yaw + angle(yaw - this.yaw), pitch };
-    if (calm.matches) { this.pos.copy(to.pos); this.yaw = to.yaw; this.pitch = to.pitch; return; }
-    this.trip = { t: 0, time: THREE.MathUtils.clamp(this.pos.distanceTo(to.pos) / 14, 0.5, 1.5), from: { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch }, to };
+    this.viewing = null; // main.js notes which board this visit is for
+    this.far = far; this.floating = true; this.hops = 0; this.vel.set(0, 0, 0); this.vy = 0; const to = { pos: new THREE.Vector3(x, y, z), yaw: this.yaw + angle(yaw - this.yaw), pitch };
+    if (calm.matches) { this.pos.copy(to.pos); this.yaw = to.yaw; this.pitch = to.pitch; this.feet = y - EYE; return; }
+    this.trip = { t: 0, time: clamp(this.pos.distanceTo(to.pos) / 14, 0.5, 1.5), from: { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch }, to };
   }
 
   above(on = !this.far) {
-    if (on === this.far) return; if (on) { this.saved = { x: this.pos.x, z: this.pos.z, yaw: this.yaw, pitch: this.pitch }; this.visit({ x: 0, y: ABOVE.y, z: ABOVE.z, yaw: 0, pitch: ABOVE.pitch, far: true }); } else this.visit(this.saved || { x: 0, z: 12.6, pitch: -0.02 });
+    if (on === this.far) return;
+    if (on) { this.saved = { x: this.pos.x, z: this.pos.z, yaw: this.yaw, pitch: this.pitch }; this.visit({ x: this.shift?.() || 0, y: ABOVE.y, z: ABOVE.z, pitch: ABOVE.pitch, far: true }); } else this.visit(this.saved || { x: 0, z: 12.6, pitch: -0.02 });
+  }
+
+  /** Moves across the floor, sliding along anything solid. A fifth number on a block is how high its top is, so you can get over it or stand on it. */
+  step(dx, dz) {
+    const r = 0.32, X = ROOM.w / 2 - 0.6, Z = ROOM.d / 2 - 0.8, wall = (x, z) => !this.far && this.blocks.some(b => x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r && !(b[4] <= this.feet + STEP_UP));
+    const inside = wall(this.pos.x, this.pos.z), nx = clamp(this.pos.x + dx, -X, X), nz = clamp(this.pos.z + dz, -Z, this.far ? Z + 14 : Z);
+    if (nx !== this.pos.x + dx || (!inside && wall(nx, this.pos.z))) this.vel.x = 0; if (inside || !wall(nx, this.pos.z)) this.pos.x = nx;
+    if (nz !== this.pos.z + dz || (!inside && wall(this.pos.x, nz))) this.vel.z = 0; if (inside || !wall(this.pos.x, nz)) this.pos.z = nz;
+  }
+
+  /** How high the ground is under you: the floor, Claude's stage, or a sofa you have jumped onto. */
+  ground() { const { x, z } = this.pos; let y = Math.hypot(x - STAGE.x, z - STAGE.z) < STAGE.r ? STAGE.y : 0; for (const b of this.blocks) if (b[4] <= this.feet + STEP_UP && x > b[0] && x < b[1] && z > b[2] && z < b[3]) y = Math.max(y, b[4]); return y; }
+
+  /** On foot. In the air you can only nudge yourself sideways, so turning into the nudge adds speed, and hopping again the moment you land keeps it. That is bunny hopping. */
+  stride(dt, f, s, run) {
+    const v = this.vel, jump = this.keys.has('Space'), now = performance.now(), n = Math.hypot(f, s);
+    if (this.floating) { if (!n && !jump) return; this.floating = false; this.grounded = false; this.viewing = null; } // you stay where a visit put you until you move
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), wx = n ? (-sin * f + cos * s) / n : 0, wz = n ? (-cos * f - sin * s) / n : 0, want = n ? (run ? RUN : WALK) : 0;
+    const push = (grip, most) => { const room = Math.min(want, most) - (v.x * wx + v.z * wz); if (room > 0) { const a = Math.min(grip * want * dt, room); v.x += wx * a; v.z += wz * a; } };
+    if (this.grounded && jump) { const again = now - this.landed < 260; this.hops = again ? this.hops + 1 : 1; if (!again) this.peak = 0; this.vy = LEAP; this.grounded = false; }
+    let speed = Math.hypot(v.x, v.z);
+    if (this.grounded) { if (speed) v.multiplyScalar(Math.max(0, speed - Math.max(speed, 2.5) * FRICTION * dt) / speed); push(GRIP, want); } else push(AIR_GRIP, AIR_PUSH);
+    speed = Math.hypot(v.x, v.z); if (speed > TOP) { v.multiplyScalar(TOP / speed); speed = TOP; } if (this.hops) this.peak = Math.max(this.peak, speed);
+    const parts = Math.max(1, Math.ceil(speed * dt / 0.2)); for (let i = 0; i < parts; i++) this.step(v.x * dt / parts, v.z * dt / parts); // small steps, so speed never carries you through a desk
+    const floor = this.ground();
+    if (this.grounded) { if (this.feet > floor + STEP_UP) this.grounded = false; else this.feet = floor; } else {
+      this.vy -= GRAVITY * dt; this.feet += this.vy * dt; if (this.feet <= floor && this.vy <= 0) { this.feet = floor; this.vy = 0; this.grounded = true; this.landed = now; }
+    }
+    const eye = Math.min(this.feet + EYE, ROOM.h - 0.25); this.pos.y = this.grounded ? this.pos.y + (eye - this.pos.y) * (1 - Math.exp(-20 * dt)) : eye;
+    if (this.hops && this.grounded && now - this.landed > 1500) this.hops = 0;
   }
 
   frame(dt) {
-    if (this.trip) { const p = this.trip; p.t = Math.min(1, p.t + dt / p.time); const k = p.t * p.t * (3 - 2 * p.t); this.pos.lerpVectors(p.from.pos, p.to.pos, k); this.yaw = p.from.yaw + (p.to.yaw - p.from.yaw) * k; this.pitch = p.from.pitch + (p.to.pitch - p.from.pitch) * k; if (p.t === 1) this.trip = null; } else {
-      const K = c => this.keys.has(c), f = (K('KeyW') || K('ArrowUp') ? 1 : 0) - (K('KeyS') || K('ArrowDown') ? 1 : 0), s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), t = (K('ArrowLeft') || K('KeyQ') ? 1 : 0) - (K('ArrowRight') || K('KeyE') ? 1 : 0), speed = (K('ShiftLeft') || K('ShiftRight') ? 11 : 5.6) * (this.far ? 1.8 : 1);
-      this.yaw += t * 1.9 * dt; const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), n = Math.hypot(f, s) || 1, tx = (-sin * f + cos * s) / n * speed, tz = (-cos * f - sin * s) / n * speed, k = 1 - Math.exp(-11 * dt);
-      this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; if (Math.abs(this.vel.x) + Math.abs(this.vel.z) > 0.01) this.step(this.vel.x * dt, this.vel.z * dt);
+    const K = c => this.keys.has(c), f = (K('KeyW') || K('ArrowUp') ? 1 : 0) - (K('KeyS') || K('ArrowDown') ? 1 : 0), s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), t = (K('ArrowLeft') || K('KeyQ') ? 1 : 0) - (K('ArrowRight') || K('KeyE') ? 1 : 0), run = K('ShiftLeft') || K('ShiftRight');
+    if (this.trip) {
+      const p = this.trip; p.t = Math.min(1, p.t + dt / p.time); const k = p.t * p.t * (3 - 2 * p.t); this.pos.lerpVectors(p.from.pos, p.to.pos, k); this.yaw = p.from.yaw + (p.to.yaw - p.from.yaw) * k; this.pitch = p.from.pitch + (p.to.pitch - p.from.pitch) * k; this.feet = this.pos.y - EYE; if (p.t === 1) this.trip = null;
+    } else {
+      this.yaw += t * 1.9 * dt;
+      if (this.far) { // drifting above the floor
+        const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), n = Math.hypot(f, s) || 1, speed = (run ? RUN : WALK) * 1.8, k = 1 - Math.exp(-11 * dt); this.vel.x += ((-sin * f + cos * s) / n * speed - this.vel.x) * k; this.vel.z += ((-cos * f - sin * s) / n * speed - this.vel.z) * k; this.step(this.vel.x * dt, this.vel.z * dt);
+      } else this.stride(dt, f, s, run);
     }
     this.camera.position.copy(this.pos); this.camera.rotation.set(this.pitch, this.yaw, 0);
   }

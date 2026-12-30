@@ -1,7 +1,7 @@
 {
   "description": "Reports each step of a session to Claude's Office on this computer.",
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs"], "timeout": 15 }] }],
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs"], "timeout": 15 }, { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/listen.mjs"], "async": true, "asyncRewake": true, "timeout": 43200 }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs"], "timeout": 15 }] }],
     "MessageDisplay": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
     "PreToolUse": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
@@ -17,7 +17,7 @@
     "TeammateIdle": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
     "PreCompact": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
     "PostCompact": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
-    "Stop": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
+    "Stop": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }, { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/listen.mjs"], "async": true, "asyncRewake": true, "timeout": 43200 }] }],
     "StopFailure": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
     "Interrupt": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }],
     "SessionEnd": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4777/hook", "timeout": 2 }] }]

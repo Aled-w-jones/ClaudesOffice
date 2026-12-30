@@ -54,6 +54,10 @@ function setTasks(on) {
 switch (command) {
   case 'open': await up(); break;
   case 'hook-in':
+    if (process.env.CLAUDE_CODE_REMOTE === 'true') {
+      console.error(`This session runs in the cloud, so it can't reach an office on your computer.\nOpen a terminal in this folder on your own computer and run: node office.mjs hook-in`);
+      process.exit(1);
+    }
     {
       const found = claude('plugin', 'marketplace', 'add', ROOT);
       must('Found the office plugin', found.ok || /already/i.test(found.text) ? found : claude('plugin', 'marketplace', 'add', './'));
@@ -69,7 +73,10 @@ switch (command) {
   case 'tasks':
     if (!['on', 'off'].includes(option)) { console.error('Use: node office.mjs tasks on   (or off)'); process.exit(1); }
     setTasks(option === 'on'); break;
-  case 'stop': console.log((await call('POST', '/api/stop'))?.ours ? 'The office is closed. It opens again with your next session.' : 'The office was already closed.'); break;
+  case 'stop': {
+    const was = (await call('POST', '/api/stop'))?.ours; for (let i = 0; was && i < 40 && await call('GET', '/api/health'); i++) await new Promise(r => setTimeout(r, 50)); // it takes a moment to leave
+    console.log(was ? 'The office is closed. It opens again with your next session.' : 'The office was already closed.'); break;
+  }
   default:
     console.log(`Use: node office.mjs <command>
 

@@ -13,6 +13,7 @@
 
 <aside id="pass" hidden>
   <header><h1>Claude’s Office</h1><button id="fold" type="button" aria-expanded="true">Hide</button></header>
+  <p id="ctrl">Hold <kbd>Ctrl</kbd> to click in this menu</p>
   <div class="inside">
     <nav id="floors" aria-label="Floors, one per session"></nav>
     <div id="staff" role="group" aria-label="Who is here"></div>
@@ -23,7 +24,21 @@
 <div id="alert" role="status"></div>
 <div id="lost" role="status" hidden></div>
 
+<div id="speed" hidden></div>
+<p id="said" role="status" hidden></p>
+<p id="hint" role="status"></p>
+
+<form id="talk" hidden>
+  <label for="to-claude">To Claude <span></span></label>
+  <textarea id="to-claude" rows="2" maxlength="8000" placeholder="What would you like to say?"></textarea>
+  <div id="pics" role="group" aria-label="Screenshots to send" hidden></div>
+  <p role="status"></p>
+  <input id="pick-pics" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+  <footer><span><kbd>Enter</kbd>sends</span><span><kbd>Shift</kbd><kbd>Enter</kbd>new line</span><span><kbd>Esc</kbd>back</span><span class="send"><button id="add-pics" type="button" title="You can also paste one with Ctrl+V, or drop it anywhere on the page">Add screenshot</button><button type="submit">Send</button></span></footer>
+</form>
+
 <div id="tools">
+  <button id="talk-open" type="button">Talk to Claude</button>
   <button id="above" type="button">See from above</button>
   <button id="mouse" type="button">Look with the mouse</button>
   <button id="keys" type="button">Keys</button>
