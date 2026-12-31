@@ -16,6 +16,7 @@
   <p id="ctrl">Hold <kbd>Ctrl</kbd> to click in this menu</p>
   <div class="inside">
     <nav id="floors" aria-label="Floors, one per session"></nav>
+    <section id="waiting" aria-label="Waiting for Claude" hidden></section>
     <div id="staff" role="group" aria-label="Who is here"></div>
     <nav id="walls" aria-label="Boards on the walls"></nav>
   </div>
@@ -100,9 +101,11 @@
   <div class="sheet" tabindex="-1">
     <header>
       <h2 id="drawing-title">Drawing board</h2>
-      <label><span class="unseen">Project</span><select id="drawing-pick"></select></label>
+      <button id="drawing-master" type="button">Master board</button>
+      <label id="drawing-projects"><span class="unseen">Project</span><select id="drawing-pick"></select></label>
       <button id="drawing-close" type="button" title="Esc closes it too">Close</button>
     </header>
+    <nav id="drawing-tabs" aria-label="Boards in this project" hidden></nav>
     <p id="drawing-note" role="alert" hidden></p>
     <div id="drawing-main"></div>
     <p id="drawing-status" class="unseen" role="status"></p>

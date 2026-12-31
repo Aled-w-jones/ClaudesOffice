@@ -169,5 +169,5 @@ test('Consultant: the real server only takes messages from its own page, and clo
     assert.match(v.messages[1].text, /You said: Hello/); assert.match(feed, /event: chat\n/); assert.match(feed, /event: chat-bit\n/); assert.equal((await call('GET', '/api/chat/nope')).status, 404); assert.equal((await call('GET', '/api/chat')).data.chats[0].title, 'Hello');
     await call('POST', '/api/chat', { text: 'hang' }, origin); const log = path.join(dir, 'log.jsonl'); let last; do { await wait(30); last = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)); } while (last.text !== 'hang');
     await call('POST', '/api/stop'); assert.ok(await gone(last.pid), 'the answer is stopped when the office closes'); assert.ok(await gone(child.pid));
-  } finally { child.kill(); await gone(child.pid); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  } finally { child.kill(); await gone(child.pid); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch (err) { if (!['EPERM', 'EBUSY'].includes(err.code)) throw err; } } // Windows can hold on to a folder for a moment
 });

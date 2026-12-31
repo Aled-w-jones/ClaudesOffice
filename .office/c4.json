@@ -248,12 +248,14 @@
       {
         "id": "board",
         "kind": "component",
-        "name": "Drawing board",
-        "desc": "Sorts notes, starts projects",
+        "name": "Drawing boards",
+        "desc": "Master and project boards",
         "paths": [
           "server/board.mjs",
           "server/sorter.mjs",
-          "server/create.mjs"
+          "server/create.mjs",
+          "server/vscode.mjs",
+          "server/bin.mjs"
         ]
       },
       {

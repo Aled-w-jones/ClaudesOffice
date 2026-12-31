@@ -228,7 +228,7 @@ export class Chat {
   // ---- which session a plan goes to
 
   /** The sessions that can take a plan: open ones, not the pretend one, and not a script's. */
-  sessions() { return this.office().floors.filter(f => !f.ended && !f.demo && f.talk?.when !== 'script'); }
+  sessions() { return this.office().floors.filter(f => !f.ended && !f.demo && !f.waiting && f.talk?.when !== 'script'); }
   choose(id) { this.choice = id ? { id, at: this.office().current?.id } : null; }
   /** Never swaps your choice for another project: if that session closes, you choose again. */
   target() { const all = this.sessions(), has = id => all.some(f => f.id === id), now = this.office().current?.id; return this.choice ? (has(this.choice.id) ? this.choice.id : null) : has(now) ? now : all.length === 1 ? all[0].id : null; }
@@ -301,7 +301,7 @@ export class Chat {
   /** An overview he put on the drawing board. */
   idea(m, tried) {
     const i = m.idea, failed = i.state === 'failed', busy = tried === true, key = `idea ${m.id}`, text = el('div.text'), show = () => { if (!text.parts) write(text, i.text || ''); }, all = el('details', { ontoggle: e => { if (e.target.open) { this.open_.add(key); show(); } else this.open_.delete(key); } }, el('summary', null, 'Read the whole overview'), text); if (this.open_.has(key)) { show(); all.open = true; }
-    return el(`section.plan.${failed ? 'failed' : 'sent'}`, { 'aria-label': 'Put on the drawing board' }, el('h3', null, i.title || 'Overview'), el('p.state', null, failed ? 'This didn’t get onto the board' : `On the drawing board for ${i.board}`), el('p.why', null, failed ? (typeof tried === 'string' ? tried : i.why) : 'Claude splits it into tasks, and you check them there.'), all,
+    return el(`section.plan.${failed ? 'failed' : 'sent'}`, { 'aria-label': 'Put on the drawing board' }, el('h3', null, i.title || 'Overview'), el('p.state', null, failed ? 'This didn’t get onto the board' : i.at === 'new' ? 'On the master board' : `On the drawing board for ${i.board}`), el('p.why', null, failed ? (typeof tried === 'string' ? tried : i.why) : 'Claude splits it into tasks, and you check them there.'), all,
       el('div.do', null, failed ? el('button.strong', { type: 'button', disabled: busy, onclick: () => this.putUp(m.id) }, busy ? 'Putting it up' : 'Try again') : el('button', { type: 'button', onclick: () => this.go.drawing(i.at, i.idea) }, 'Open the drawing board')));
   }
 

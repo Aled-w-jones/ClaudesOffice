@@ -9,6 +9,7 @@ const WHEN = {
   you: 'He’s waiting for an answer in Claude Code. He’ll see this once you’ve given it.',
   later: 'This session can’t be woken from here yet, so he’ll see it when you next send him something in Claude Code. To fix that, type /reload-plugins there once.',
   closed: 'This session has closed, so there’s nobody to hear you.',
+  waiting: 'Claude hasn’t connected here yet, so there’s nobody to hear you. Open the project in VS Code and send him a message there first.',
   script: 'This session belongs to a script, which needs its answer undisturbed.',
 };
 
@@ -58,10 +59,10 @@ export class Talk {
     }));
   }
 
-  explain(trouble = this.trouble) { this.trouble = trouble; $('#talk label span').textContent = `in ${this.f.project}`; const p = $('#talk p'); p.textContent = trouble || WHEN[this.f.talk?.when || 'later']; p.classList.toggle('bad', !!trouble); $('#talk [type=submit]').disabled = ['closed', 'script'].includes(this.f.talk?.when); }
+  explain(trouble = this.trouble) { this.trouble = trouble; $('#talk label span').textContent = `in ${this.f.project}`; const p = $('#talk p'); p.textContent = trouble || WHEN[this.f.talk?.when || 'later']; p.classList.toggle('bad', !!trouble); $('#talk [type=submit]').disabled = ['closed', 'script', 'waiting'].includes(this.f.talk?.when); }
 
   async send() {
-    const t = $('#talk textarea'), text = t.value.trim(), f = this.f, pics = this.pics.slice(); if (!(text || pics.length) || this.sending || pics.some(p => !p.url)) return;
+    const t = $('#talk textarea'), text = t.value.trim(), f = this.f, pics = this.pics.slice(); if (f.talk?.when === 'waiting') return; if (!(text || pics.length) || this.sending || pics.some(p => !p.url)) return;
     this.sending = true; let note = null;
     try { const r = await fetch('/api/say', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ floor: f.id, text, pictures: pics.map(p => ({ name: p.name, data: p.url.slice(p.url.indexOf(',') + 1) })) }) }); if (r.ok) note = await r.json(); } catch { /* the office is closed */ }
     this.sending = false; if (!note) { this.explain('That didn’t get through. Your message is still here, so you can try again.'); return; }
@@ -73,7 +74,7 @@ export class Talk {
 
   /** Follows what became of your message, and what he says back. */
   update(f) {
-    if (this.isOpen && this.f && f.id !== this.f.id) { $('#talk').hidden = true; $('#view').focus({ preventScroll: true }); this.say('That chat has closed, so your message wasn’t sent. Press T to see it again.', ''); } // or your words would go to a different chat
+    if (this.isOpen && this.f && f.id !== this.f.id && f.took !== this.f.id) { $('#talk').hidden = true; $('#view').focus({ preventScroll: true }); this.say('That chat has closed, so your message wasn’t sent. Press T to see it again.', ''); } // or your words would go to a different chat
     this.f = f; if (this.isOpen) this.explain(); const m = this.sent; if (!m || !f || m.floor !== f.id || this.isOpen) return;
     if (!m.heard) { if (f.talk?.notes.find(n => n.id === m.id)?.status !== 'heard') return; m.heard = true; if (!this.inView()) this.say('has your message.', 'Claude', 5000); }
     const now = words(f.main), done = f.main.status === 'idle' || f.main.status === 'failed';

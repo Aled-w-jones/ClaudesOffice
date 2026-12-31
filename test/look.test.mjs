@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { LIMITS, TOOLS, answer, hide, isPrivate, mayOpen, reader } from '../server/look.mjs';
+import { LIMITS, TOOLS, answer, boardText, called, hide, isPrivate, mayOpen, reader } from '../server/look.mjs';
 
 const LOOK = fileURLToPath(new URL('../server/look.mjs', import.meta.url)), PEM = `-----BEGIN RSA ${'PRIVATE'} KEY-----\nMIIabc\nxyz\n-----END RSA ${'PRIVATE'} KEY-----`;
 function shop(t) {
@@ -56,4 +56,15 @@ test('he can read a drawing board, but only one he was given, and never change i
   fs.writeFileSync(file, JSON.stringify(b)); const before = fs.readFileSync(file, 'utf8'), t = reader([], undefined, [{ name: 'shop', file }]), all = t.read_board({ project: 'shop' });
   assert.match(all, /Ready: 1\n- t1: Add a basket \(feature; for Claude; from i1\)\n {2}Done when: It adds up/); assert.match(all, /t2: Pick a colour \(chore; for the user; from i1; waits for t1; blocked: no paint\)/); assert.match(all, /i2: Odd \(couldn’t be sorted. Question: Which page\?\)/);
   const one = t.read_board({ project: 'shop', idea: 'i1' }); assert.match(one, /^Basket\n\nA basket\./); assert.ok(!one.includes('abcdef123456')); assert.throws(() => t.read_board({ project: 'other' })); assert.throws(() => t.read_board({ project: 'shop', idea: 'i9' })); assert.equal(fs.readFileSync(file, 'utf8'), before); fs.rmSync(dir, { recursive: true });
+});
+test('the master board says which ideas are started, and never where a folder is', () => {
+  const root = 'C:\\Code\\secret-place', b = { id: 'new', ideas: [{ id: 'i1', title: 'A shop', text: 'Sell bread.', note: 'Sell bread. And a game.', state: 'sorted', started: { board: 'abc', idea: 'i1', name: 'bread\nshop', root, t: 1 } }, { id: 'i2', title: 'A game', text: 'A game.', state: 'check' }, { id: 'i3', title: 'Old', text: 'x', state: 'moved' }], tasks: [{ id: 't1', idea: 'i2', title: 'Draw it', kind: 'feature', who: 'claude', done: '', after: [], state: 'ideas' }] };
+  const all = boardText(b); assert.match(all, /^Ideas, and the projects they became/); assert.match(all, /- i1: A shop \(started as the project bread shop\)/); assert.match(all, /- i2: A game \(an idea, not started yet; has suggestions/); assert.match(all, /haven’t been started:\nIdeas .*: 1\n- t1: Draw it/); assert.ok(!all.includes('i3'));
+  const one = boardText(b, 'i1'); assert.match(one, /^A shop\n\(started as the project bread shop\. Its tasks are on that project’s own board\.\)\n\nSell bread\./); assert.match(one, /The whole note it was cut from:\n\nSell bread\. And a game\.$/); for (const s of [all, one]) assert.ok(!/secret-place|abc/.test(s)); assert.equal(boardText({ id: 'new', ideas: [], tasks: [] }), 'Nothing on it yet.');
+});
+test('a board is found by its full name, and never guessed', () => {
+  const all = [['Master board', 'Master board'], ['shop / Main', 'shop'], ['shop / "Big" one', 'shop'], ['bank / Main', 'bank'], ['Cafe', 'Cafe'], ['cafe (2)', 'cafe (2)']].map(([name, project]) => ({ name, project, file: 'nowhere.json' })), at = s => called(all, s).at?.name, among = s => called(all, s).among.map(b => b.name);
+  assert.equal(at('SHOP / main'), 'shop / Main'); assert.equal(at("shop / 'Big' one"), 'shop / "Big" one'); assert.equal(at('bank / Main'), 'bank / Main'); assert.equal(at('master board'), 'Master board'); assert.equal(at('cafe'), 'Cafe'); for (const s of ['Main', '', undefined, 'nowhere']) assert.deepEqual(called(all, s), { at: null, among: [] });
+  assert.equal(at('shop'), undefined); assert.deepEqual(among('Shop'), ['shop / Main', 'shop / "Big" one']); assert.equal(at('bank'), undefined, 'only full names'); assert.deepEqual(called([...all, { name: 'Shop', project: 'Shop' }], 'shop').at, null, 'another project with nearly that name is no answer');
+  assert.throws(() => reader([], undefined, all).read_board({ project: 'shop' }), /Which board\?.*shop \/ Main; shop/);
 });

@@ -35,9 +35,11 @@ This only works for sessions on the user's own computer. If you are running in t
 | `server/demo.mjs` | The pretend session |
 | `server/chat.mjs` | The Consultant: his chats, and handing a finished plan to a session |
 | `server/claude.mjs` | Finds and starts the installed Claude program, for the two below |
-| `server/board.mjs` | The drawing board: keeps each project's notes and tasks in the office's data folder, has notes sorted, makes and undoes simple updates, and sends tasks to sessions |
+| `server/board.mjs` | The drawing board: one master board for ideas and projects, and one or more boards in each project. Keeps them in the office's data folder, one file per board, has notes sorted, makes and undoes simple updates, and sends tasks to sessions |
 | `server/sorter.mjs` | What the sorter is told, and the checks on what he answers. New tasks, drops and tidying are only ever suggestions |
-| `server/create.mjs` | Turns an idea into a project: folder, brief, git, its own board and a Claude Code window. Only a click on the page may start it, it never touches a folder that exists, and no path goes into a command |
+| `server/create.mjs` | Turns an idea on the master board into a project: folder, brief, git, its own board, and a floor opened in VS Code. The idea stays on the master with a link, and its tasks move to the project's board, which is saved first. Only a click on the page may start it, it never touches a folder that exists, and no path goes into a command |
+| `server/vscode.mjs` | Finds VS Code, opens a project in it and then Claude Code. Only a click on the page may ask, by board or floor, never by path. No shell, and VS Code's own questions are left to the user. A floor with no session yet is in `office.waiting`, apart from `office.sessions`, so nothing can be sent to it. Claude Code in VS Code only reports once the user sends a message |
+| `server/bin.mjs` | Moves a project's folder to the Recycle Bin for `scrap` in `server/create.mjs`, and tells one folder from another. Never for good, and only a folder that is still the very one the office made, by its file id in `made-folders.json`. The page names an idea, never a path. Tests use a pretend bin |
 | `server/look.mjs` | All the Consultant can do: list, search and read files in open projects, and read the drawing boards. It must never write, run anything, follow a link out of a project or open a private file |
 | `server/maps.mjs` | Lists community maps from GameBanana, installs them and serves them. Every download is treated as hostile: size limits, only map and texture files taken out, nothing ever run |
 | `server/scenery.mjs` | Fetches photographs for outside the windows from Poly Haven, only when the user picks one and only those listed in `web/views.js`, and keeps them |
@@ -71,7 +73,7 @@ This only works for sessions on the user's own computer. If you are running in t
 | `web/games/` | The arcade machine's games, one file each. Each is only rules and drawing: `index.js` lists them, and `test/` has a bot play each one |
 | `web/tv.js` | The big screen. Shows Stremio's own web page in a frame behind the 3D picture, which has a hole cut in it. The frame is another site: keep it sandboxed and away from the office |
 | `web/chat.js` | The Consultant's chat window |
-| `web/board.js` | The drawing board's window, and what the board on the Consultant's wall shows. Not the Kanban, which shows what a session is doing now |
+| `web/board.js` | The drawing board's window: the master board, and each project's boards. The board on the Consultant's wall shows the master. Not the Kanban, which shows what a session is doing now |
 | `web/mover.js` | Counter-Strike's movement rules, for the built-in and downloaded maps |
 | `web/loading.js` | The endless white room behind the Bunnyhop and Surf doors: the big screen, and a portal for each map you have. It has the camera while you're in it, as `web/play.js` does in a map |
 | `web/maps.js` | The map browser that opens from the big screen in the white room. One window, showing one kind of map at a time |

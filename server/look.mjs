@@ -42,16 +42,25 @@ export function mayOpen(root, home = os.homedir()) {
 }
 
 class No extends Error {}
+const became = i => `started as the project ${String(i.started.name ?? '').replace(/\s+/g, ' ').trim() || i.title}`;
 const COLUMNS = { ideas: 'Ideas (not ready to start)', ready: 'Ready', doing: 'In progress', check: 'To check (the user has to confirm it)', done: 'Done' };
-/** A drawing board as text, or the whole of one note on it. */
+/** The one board with this full name. Capitals don't matter, and " counts as ', because he can't write one in the block he ends with. Two that fit, or only a project's name when it has several boards, is no answer: then `among` has the ones it could be. */
+export function called(boards, asked) {
+  const plain = s => String(s ?? '').replaceAll('"', "'").trim(), low = s => plain(s).toLowerCase(), want = plain(asked); let hits = want ? boards.filter(b => plain(b.name) === want) : [];
+  if (want && hits.length !== 1) hits = boards.filter(b => low(b.name) === low(want) || low(b.project) === low(want)); const at = hits.length === 1 && low(hits[0].name) === low(want) ? hits[0] : null; return { at, among: at ? [] : hits };
+}
+/** A drawing board as text, or the whole of one note on it. An idea that became a project says which, but never where its folder is. */
 export function boardText(b, idea = '') {
-  if (idea) { const i = b.ideas.find(x => x.id === idea); return i ? `${i.title}\n\n${i.text}` : null; }
-  const out = [], says = { waiting: 'waiting to be sorted', sorting: 'being sorted', check: 'has suggestions that the user hasn’t checked yet', unsorted: 'couldn’t be sorted' };
+  if (idea) { const i = b.ideas.find(x => x.id === idea); return i ? `${i.title}${i.started ? `\n(${became(i)}. Its tasks are on that project’s own board.)` : ''}\n\n${i.text}${i.note && i.note !== i.text ? `\n\nThe whole note it was cut from:\n\n${i.note}` : ''}` : null; }
+  const master = b.id === 'new', out = [], says = { waiting: 'waiting to be sorted', sorting: 'being sorted', check: 'has suggestions that the user hasn’t checked yet', unsorted: 'couldn’t be sorted' };
   for (const [state, name] of Object.entries(COLUMNS)) {
     const all = b.tasks.filter(t => t.state === state), shown = state === 'done' ? all.slice(-15) : all; if (!all.length) continue; out.push(`${name}: ${all.length}${shown.length < all.length ? `, the last ${shown.length} shown` : ''}`);
     for (const t of shown) { const waits = t.after.map(id => b.tasks.find(x => x.id === id)).filter(x => x && x.state !== 'done').map(x => x.id); out.push(`- ${t.id}: ${t.title} (${[t.kind, t.who === 'you' ? 'for the user' : 'for Claude', t.idea && `from ${t.idea}`, waits.length && `waits for ${waits.join(', ')}`, t.blocked && `blocked: ${t.blocked}`].filter(Boolean).join('; ')})${t.done && state !== 'done' ? `\n  Done when: ${t.done.replace(/\s+/g, ' ')}` : ''}`); }
   }
-  const notes = b.ideas.filter(i => i.state !== 'moved' && !i.tidy); if (notes.length) { out.push('Notes and overviews. Ask with idea to read one in full:'); for (const i of notes) out.push(`- ${i.id}: ${i.title}${says[i.state] ? ` (${says[i.state]}${i.question ? `. Question: ${i.question}` : ''})` : ''}`); }
+  const notes = b.ideas.filter(i => i.state !== 'moved' && !i.tidy); if (notes.length) {
+    const list = [master ? 'Ideas, and the projects they became. Ask with idea to read one in full:' : 'Notes and overviews. Ask with idea to read one in full:']; for (const i of notes) { const state = i.started ? became(i) : [master && 'an idea, not started yet', says[i.state] && `${says[i.state]}${i.question ? `. Question: ${i.question}` : ''}`].filter(Boolean).join('; '); list.push(`- ${i.id}: ${i.title}${state ? ` (${state})` : ''}`); }
+    if (master) out.unshift(...list, ...(out.length ? ['', 'Tasks of the ideas that haven’t been started:'] : [])); else out.push(...list);
+  }
   return out.join('\n') || 'Nothing on it yet.';
 }
 /** The tools, for a list of { name, root }. Each gives text, or throws No with the reason. */
@@ -80,7 +89,7 @@ export function reader(projects, limits = LIMITS, boards = []) {
   const cut = l => (l.length > limits.wide ? `${l.slice(0, limits.wide)}… (cut)` : l), whole = (n, low, high, or) => (Number.isFinite(Number(n)) && n !== null && n !== '' ? Math.min(high, Math.max(low, Math.floor(Number(n)))) : or);
   return {
     read_board(a) {
-      const b = boards.find(x => x.name === a.project) || (boards.length === 1 && !a.project ? boards[0] : null); if (!b) throw new No(`There is nothing on a board called that. Boards with something on them: ${boards.map(x => x.name).join(', ') || 'none'}.`);
+      const { at, among } = called(boards, a.project), b = at || (boards.length === 1 && !a.project ? boards[0] : null); if (!b && among.length) throw new No(`Which board? Give one full name: ${among.map(x => x.name).join('; ')}.`); if (!b) throw new No(`There is nothing on a board called that. Boards with something on them: ${boards.map(x => x.name).join('; ') || 'none'}.`);
       let text; try { text = boardText(JSON.parse(fs.readFileSync(b.file, 'utf8')), a.idea); } catch { throw new No('That board couldn’t be read.'); } if (text === null) throw new No('There is no note with that id on the board.'); return hide(text.slice(0, limits.chars), true);
     },
     list_files(a) {
@@ -111,7 +120,7 @@ export const TOOLS = [
   tool('list_files', 'Lists the files in a project, or in one of its folders. Private files are left out.', { folder: string('A folder inside the project. Leave out for the whole project'), depth: number('How many folders deep, 1 to 8. Normally 3') }, []),
   tool('search', 'Finds the lines in a project’s files that contain some exact text. Capitals don’t matter.', { text: string('The text to look for'), folder: string('Only look in this folder'), name: string('Only look in files whose path contains this, such as .css') }, ['text']),
   tool('read_file', `Reads a text file, up to ${LIMITS.lines} lines at a time. Passwords and keys are replaced with [hidden].`, { path: string('The file, from the top of the project'), from: number('The first line to read'), lines: number('How many lines') }, ['path']),
-  tool('read_board', 'Shows a project’s drawing board: its tasks by column, in the user’s own order, and the notes they came from.', { idea: string('The id of a note, such as i3, to read all of it instead') }, []),
+  tool('read_board', 'Shows one drawing board. A project’s board has its tasks by column, in the user’s own order, and the notes they came from. The master board has the ideas for new projects, and which of them became a project.', { project: string('The board’s full name, exactly as you were given it'), idea: string('The id of a note, such as i3, to read all of it instead') }, []),
 ];
 
 /** Answers one message, or gives null when none is wanted. */

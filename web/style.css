@@ -67,6 +67,11 @@ kbd { font: 700 13px/1 Atkinson, sans-serif; background: #fff; color: var(--ink)
 #fold { border: 0; background: none; padding: 4px 2px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
 .inside { overflow-y: auto; padding: 0 10px 12px; display: grid; gap: 10px; }
 .folded .inside { display: none; }
+#waiting { padding: 10px 12px; border-radius: 9px; background: rgba(230, 160, 30, .16); font-size: 14px; line-height: 1.4; }
+#waiting div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#waiting button { padding: 5px 10px; border: 1px solid rgba(128, 128, 128, .55); border-radius: 9px; background: none; font-size: 14px; }
+#waiting button.strong { background: #23605f; border-color: #23605f; color: #fff; font-weight: 700; }
+#waiting .bad { margin-top: 6px; font-weight: 700; }
 .folded #pass { width: auto; }
 .folded #pass header { gap: 16px; padding-bottom: 12px; }
 #floors { display: grid; gap: 4px; }
@@ -215,14 +220,32 @@ body:has(#drawing[open]) :is(#tools, #hint) { visibility: hidden; }
 #drawing .sheet { height: 100%; display: flex; flex-direction: column; outline: none; }
 #drawing header { display: flex; align-items: center; gap: 14px; padding: 12px 14px 10px 22px; border-bottom: 1px solid var(--line); }
 #drawing h2 { font: 30px/1.1 var(--hand); white-space: nowrap; }
-#drawing header label { flex: 1; min-width: 0; }
-#drawing header select { max-width: min(100%, 340px); }
+#drawing header label { flex: 0 1 auto; min-width: 0; }
+#drawing header select { width: 100%; max-width: 340px; }
+#drawing-close { margin-left: auto; }
+#drawing[open] [aria-current="true"] { background: var(--press); border-color: var(--press); color: var(--on-press); font-weight: 700; }
+#drawing[open] [aria-current="true"] small { color: inherit; font-weight: 400; }
+#drawing-pick option { background: var(--field); color: var(--ink); font-weight: 400; }
+#drawing-tabs { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 40%; overflow-y: auto; padding: 9px 22px; border-bottom: 1px solid var(--line); background: var(--shade); }
+#drawing-tabs .tab { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#drawing-tabs form { flex: 1 1 420px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#drawing-tabs input { flex: 0 1 230px; }
 #drawing :is(button, select, textarea, input[type="text"]) { min-width: 0; border: 1px solid var(--edge); border-radius: 10px; background: var(--field); color: var(--ink); padding: 7px 13px; font: inherit; }
 #drawing textarea { display: block; width: 100%; resize: vertical; line-height: 1.5; }
 #drawing button:hover:not(:disabled) { border-color: var(--ink); }
 #drawing button:disabled { opacity: .5; cursor: default; }
 #drawing button.strong { background: var(--press); border-color: var(--press); color: var(--on-press); font-weight: 700; }
 #drawing button.risky { margin-left: auto; color: var(--red); }
+#drawing button.sure { background: #a8281c; border-color: #a8281c; color: #fff; font-weight: 700; }
+#drawing .do button.risky.sure:first-child { margin-left: 0; }
+#drawing .goes { margin: 8px 0 14px; padding-left: 22px; list-style: disc; }
+#drawing .goes li { margin: 4px 0; overflow-wrap: anywhere; }
+#drawing .tick { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+#drawing .goes ~ .do { margin: 12px 0 10px; }
+#drawing button:is(.faint, .link):not(:hover) { border-color: transparent; }
+#drawing button.faint { background: none; color: var(--soft); }
+#drawing button.link { max-width: 100%; padding: 0; border: 0; background: none; color: var(--soft); font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+#drawing button.link:hover { color: var(--ink); }
 #drawing :is(textarea, input)::placeholder { color: var(--soft); opacity: 1; }
 #drawing ul, #drawing ol { list-style: none; }
 #drawing small, #drawing .quiet { color: var(--soft); }
@@ -281,6 +304,17 @@ body:has(#drawing[open]) :is(#tools, #hint) { visibility: hidden; }
 #drawing .order { padding: 4px 0 4px 54px !important; list-style: decimal !important; }
 #drawing .path { font-weight: 700; overflow-wrap: anywhere; }
 #drawing .notes { max-height: 42vh; overflow-y: auto; flex: none; }
+#drawing .master { gap: 20px; }
+#drawing .master h3 { padding-bottom: 8px; font: 24px/1.1 var(--hand); }
+#drawing .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; max-height: none; overflow: visible; }
+#drawing .cards li { align-content: space-between; gap: 8px; padding: 12px 14px; }
+#drawing .cards li > div { flex: 1 0 100%; }
+#drawing .cards b { font-size: 16px; }
+#drawing .cards p { margin: 3px 0 5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; }
+#drawing .homes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 2px; border-top: 1px solid var(--line); }
+#drawing .homes li > div:first-child { flex: 0 1 300px; min-width: 0; }
+#drawing .homes b { display: block; overflow-wrap: anywhere; }
+#drawing .homes .set button { max-width: 100%; overflow-wrap: anywhere; }
 #drawing fieldset { max-height: 260px; margin: 0; padding: 4px 12px 10px; overflow-y: auto; border: 1px solid var(--edge); border-radius: 10px; }
 #drawing fieldset label { display: flex; gap: 10px; align-items: center; padding: 3px 0; }
 #drawing fieldset input { margin: 0 !important; }
@@ -494,5 +528,5 @@ body:has(#maps[open]) #alert { top: auto; bottom: 28px; z-index: 7; }
 @media (min-width: 1360px) { body:has(#chat[open]) #alert { left: auto; right: 16px; transform: none; max-width: calc(50vw - 392px); } } /* so you still see who needs you */
 @media (max-width: 900px) { #chat, .folded #chat { inset: 8px; width: auto; } #chat-log, #chat-old { padding: 18px 16px; } #chat-form { padding: 0 8px 8px; } #chat .field footer { flex-wrap: wrap; } #chat-to { flex: 1; } #chat-nobody { flex: 1 1 60%; } #chat-to span { white-space: nowrap; } #chat-floor { flex: 1; width: 0; max-width: none; } }
 @media (max-width: 900px) { #maps, .folded #maps { inset: 8px; width: auto; } #maps header { flex-wrap: wrap; padding: 10px 10px 10px 16px; } #maps h2 { flex: 1; } #maps-tabs { order: 1; flex: 1 0 100%; margin-left: -6px; } #maps-tabs button { flex: 1; padding: 6px 4px; } #maps-find { padding: 0 10px 10px; } #maps-list { padding: 12px 10px; } #maps footer { padding: 8px 12px; } }
-@media (max-width: 900px) { #drawing, .folded #drawing { inset: 8px; } #drawing-main { padding: 12px; } #drawing .front > form { flex-direction: column; } #drawing .front > form div { display: flex; } #drawing .row { grid-template-columns: 1fr; } #drawing .columns { grid-template-columns: repeat(5, 200px); } }
+@media (max-width: 900px) { #drawing, .folded #drawing { inset: 8px; } #drawing header { flex-wrap: wrap; gap: 8px; padding: 10px 12px; } #drawing-master, #drawing-projects { order: 1; } #drawing header label { flex: 1; } #drawing header::after { content: ''; flex: 1 0 100%; } #drawing-tabs { padding: 8px 12px; } #drawing-main { padding: 12px; } #drawing .front > form { flex-direction: column; } #drawing .front > form div { display: flex; } #drawing .row { grid-template-columns: 1fr; } #drawing .columns { grid-template-columns: repeat(5, 200px); } }
 @media (max-width: 480px) { #maps-grid { grid-template-columns: 1fr; } #maps-order { flex: 1; } #maps-sort { flex: 1; } }
