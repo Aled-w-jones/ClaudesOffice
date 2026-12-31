@@ -5,13 +5,14 @@ import { ROOM, STAGE } from './world.js';
 const EYE = 2.05, ABOVE = { y: 27, z: 24, pitch: -0.9 };
 const WALK = 5.6, RUN = 9.5, GRAVITY = 20, LEAP = 6.9, FRICTION = 8, GRIP = 10, AIR_GRIP = 80, AIR_PUSH = 1.2, TOP = 24, STEP_UP = 0.3;
 const MOVES = /^(Key[WASDQE]|Arrow|Shift|Space)/;
+const MAIN = [0.6 - ROOM.w / 2, ROOM.w / 2 - 0.6, 0.8 - ROOM.d / 2, ROOM.d / 2 - 0.8, ROOM.h - 0.15]; // where you can walk in the main room, and how high its ceiling is
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const angle = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = THREE.MathUtils.clamp;
 
 export class Walk {
   /** onPick(x, y, hover) hears where you clicked or pointed, and says whether that opened something. onLook() hears when the mouse is caught or let go. */
   constructor(camera, dom, blocks, { onPick, onLook }) {
-    Object.assign(this, { camera, dom, blocks, onPick, onLook, far: false, keys: new Set(), trip: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
+    Object.assign(this, { camera, dom, blocks, onPick, onLook, areas: [], far: false, keys: new Set(), trip: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
     Object.assign(this, { feet: 0, vy: 0, grounded: true, floating: false, hops: 0, peak: 0, landed: 0 }); // jumping
     Object.assign(this, { want: 'requestPointerLock' in dom && !matchMedia('(pointer: coarse)').matches, held: false, fails: 0, worked: false }); // mouse-look: wanted, and let go for as long as Ctrl is down
     camera.rotation.order = 'YXZ'; this.mouse(); this.keyboard();
@@ -48,7 +49,7 @@ export class Walk {
       else if (d && !d.moved && !this.onPick(e.clientX, e.clientY, false) && !this.held) this.catch();
     });
     dom.addEventListener('pointercancel', () => { down = null; pressed = false; });
-    dom.addEventListener('wheel', e => { e.preventDefault(); this.trip = null; const n = Math.sign(e.deltaY); if (this.far) this.pos.y = clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
+    dom.addEventListener('wheel', e => { e.preventDefault(); if (this.game) return; this.trip = null; const n = Math.sign(e.deltaY); if (this.far) this.pos.y = clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
   }
 
   keyboard() {
@@ -71,6 +72,7 @@ export class Walk {
 
   /** Goes somewhere and looks a certain way. */
   visit({ x, y = EYE, z, yaw = 0, pitch = 0, far = false }) {
+    this.game?.leave(false);
     this.viewing = null; // main.js notes which board this visit is for
     this.far = far; this.floating = true; this.hops = 0; this.vel.set(0, 0, 0); this.vy = 0; const to = { pos: new THREE.Vector3(x, y, z), yaw: this.yaw + angle(yaw - this.yaw), pitch };
     if (calm.matches) { this.pos.copy(to.pos); this.yaw = to.yaw; this.pitch = to.pitch; this.feet = y - EYE; return; }
@@ -82,11 +84,24 @@ export class Walk {
     if (on) { this.saved = { x: this.pos.x, z: this.pos.z, yaw: this.yaw, pitch: this.pitch }; this.visit({ x: this.shift?.() || 0, y: ABOVE.y, z: ABOVE.z, pitch: ABOVE.pitch, far: true }); } else this.visit(this.saved || { x: 0, z: 12.6, pitch: -0.02 });
   }
 
+  /** The parts of the building you are in now, as [minX, maxX, minZ, maxZ, ceiling]: the main room, and the rectangles in `areas`. Where two overlap you can walk from one to the other. */
+  here(x = this.pos.x, z = this.pos.z) { return [MAIN, ...this.areas].filter(a => x >= a[0] && x <= a[1] && z >= a[2] && z <= a[3]); }
+
+  /** Where a step along x or z gets you to without leaving the building. If you are outside it, because a flight was cut short, that is the nearest way back in. */
+  within(x, z, dx, dz) {
+    if (this.here(x + dx, z + dz).length) return [x + dx, z + dz];
+    const now = this.here(x, z); if (now.length) return [clamp(x + dx, Math.min(...now.map(a => a[0])), Math.max(...now.map(a => a[1]))), clamp(z + dz, Math.min(...now.map(a => a[2])), Math.max(...now.map(a => a[3])))];
+    return [MAIN, ...this.areas].map(a => [clamp(x + dx, a[0], a[1]), clamp(z + dz, a[2], a[3])]).sort((a, b) => Math.hypot(a[0] - x, a[1] - z) - Math.hypot(b[0] - x, b[1] - z))[0];
+  }
+
   /** Moves across the floor, sliding along anything solid. A fifth number on a block is how high its top is, so you can get over it or stand on it. */
   step(dx, dz) {
-    const r = 0.32, X = ROOM.w / 2 - 0.6, Z = ROOM.d / 2 - 0.8, wall = (x, z) => !this.far && this.blocks.some(b => x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r && !(b[4] <= this.feet + STEP_UP));
-    const inside = wall(this.pos.x, this.pos.z), nx = clamp(this.pos.x + dx, -X, X), nz = clamp(this.pos.z + dz, -Z, this.far ? Z + 14 : Z);
+    if (this.far) { const x = clamp(this.pos.x + dx, MAIN[0], MAIN[1]), z = clamp(this.pos.z + dz, MAIN[2], MAIN[3] + 14); if (x !== this.pos.x + dx) this.vel.x = 0; if (z !== this.pos.z + dz) this.vel.z = 0; this.pos.x = x; this.pos.z = z; return; } // drifting above it all
+    if (!this.here().length) { const [x, z] = this.within(this.pos.x, this.pos.z, 0, 0); this.pos.x = x; this.pos.z = z; }
+    const r = 0.32, wall = (x, z) => this.blocks.some(b => x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r && !(b[4] <= this.feet + STEP_UP));
+    const inside = wall(this.pos.x, this.pos.z), [nx] = this.within(this.pos.x, this.pos.z, dx, 0);
     if (nx !== this.pos.x + dx || (!inside && wall(nx, this.pos.z))) this.vel.x = 0; if (inside || !wall(nx, this.pos.z)) this.pos.x = nx;
+    const [, nz] = this.within(this.pos.x, this.pos.z, 0, dz);
     if (nz !== this.pos.z + dz || (!inside && wall(this.pos.x, nz))) this.vel.z = 0; if (inside || !wall(this.pos.x, nz)) this.pos.z = nz;
   }
 
@@ -108,11 +123,12 @@ export class Walk {
     if (this.grounded) { if (this.feet > floor + STEP_UP) this.grounded = false; else this.feet = floor; } else {
       this.vy -= GRAVITY * dt; this.feet += this.vy * dt; if (this.feet <= floor && this.vy <= 0) { this.feet = floor; this.vy = 0; this.grounded = true; this.landed = now; }
     }
-    const eye = Math.min(this.feet + EYE, ROOM.h - 0.25); this.pos.y = this.grounded ? this.pos.y + (eye - this.pos.y) * (1 - Math.exp(-20 * dt)) : eye;
+    const eye = Math.min(this.feet + EYE, Math.max(0, ...this.here().map(a => a[4])) - 0.1); this.pos.y = this.grounded ? this.pos.y + (eye - this.pos.y) * (1 - Math.exp(-20 * dt)) : eye;
     if (this.hops && this.grounded && now - this.landed > 1500) this.hops = 0;
   }
 
   frame(dt) {
+    if (this.game) { const t = (this.keys.has('ArrowLeft') || this.keys.has('KeyQ') ? 1 : 0) - (this.keys.has('ArrowRight') || this.keys.has('KeyE') ? 1 : 0); this.yaw += t * 1.9 * dt; this.game.frame(dt); return; } // play.js moves you in the bunnyhop and surf rooms
     const K = c => this.keys.has(c), f = (K('KeyW') || K('ArrowUp') ? 1 : 0) - (K('KeyS') || K('ArrowDown') ? 1 : 0), s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), t = (K('ArrowLeft') || K('KeyQ') ? 1 : 0) - (K('ArrowRight') || K('KeyE') ? 1 : 0), run = K('ShiftLeft') || K('ShiftRight');
     if (this.trip) {
       const p = this.trip; p.t = Math.min(1, p.t + dt / p.time); const k = p.t * p.t * (3 - 2 * p.t); this.pos.lerpVectors(p.from.pos, p.to.pos, k); this.yaw = p.from.yaw + (p.to.yaw - p.from.yaw) * k; this.pitch = p.from.pitch + (p.to.pitch - p.from.pitch) * k; this.feet = this.pos.y - EYE; if (p.t === 1) this.trip = null;

@@ -38,12 +38,12 @@ export function layout() {
   if (plan) return plan; const wall = clear(-1.15, 2.5), R = Math.PI / 2;
   const at = { tanks: { x: 19.6, z: 12.4, ry: R }, frame: { x: 19.6, z: 16.3, ry: R }, engine: { x: -15.6, z: 15.85, ry: 0 }, shrink: { x: -11.2, z: 16.9, ry: -R }, wheel: wall ? { x: 20.4, z: -2.9, ry: 0 } : { x: 11.6, z: 16.9, ry: R }, planish: wall ? { x: 20.4, z: 1.1, ry: 2 * R } : { x: 16.4, z: 16.9, ry: -R } };
   const spot = (name, side, job, flip = 1) => [...beside(at[name], side), { face: at[name].ry + Math.PI, job, flip, name, used: 0, phase: 0 }];
-  const sweep = s => ({ gate: { x: s * 9, z: 15.8 }, way: [[s * 17.4, 14.9], [s * 9, 15.6]], last: true, spots: [16.9, 15.6].flatMap(z => [6.8, 8.2, 9.6].map(x => [s * x, z, { face: Math.PI, job: 'sweep', flip: s, phase: 0 }])) });
+  const sweep = s => ({ gate: { x: s * 9, z: 15.8 }, way: [[s * 17.4, 14.9], [s * 9, 15.6]], last: true, spots: [16.9, 15.6].flatMap(z => (s < 0 ? [3.2, 4.6, 9.8] : [6.8, 8.2, 9.6]).map(x => [s * x, z, { face: Math.PI, job: 'sweep', flip: s, phase: 0 }])) });
   const areas = [
     { gate: { x: 18.6, z: 14.35 }, way: [[17.4, 14.35], [20.7, 14.35]], spots: [spot('frame', 0.55, 'weld'), spot('tanks', -0.6, 'buff'), spot('tanks', 0.6, 'hammer'), spot('frame', -0.6, 'buff')] },
     { gate: { x: at.wheel.x, z: at.wheel.z }, way: wall ? [[17.4, -0.9], [19, -0.9]] : [[17.4, 15.1], [14, 15.1]], spots: [spot('wheel', 0, 'wheel'), spot('planish', 0, 'planish')] },
     { gate: { x: -13.4, z: 15.9 }, way: [[-17.4, 14.6], [-13.4, 14.6], [-13.4, 16.9]], spots: [spot('engine', 0.85, 'spanner', 1), spot('shrink', 0, 'shrink'), spot('engine', -0.85, 'spanner', -1)] },
-    sweep(-1), sweep(1), // when every machine is taken, somebody has to do the floor
+    sweep(-1), sweep(1), // when every machine is taken, somebody has to do the floor, but not in the way through to the corridor
   ];
   return (plan = { at, areas });
 }
@@ -182,7 +182,7 @@ export function fitOut(scene, { add, copies, blocks, overhead }) {
 
   // gas bottles, a tool chest, a compressor, and steel waiting to be used
   const O = ['dark', 'white'], A = ['maroon', 'maroon'], AR = ['argon', 'argon'], MIX = ['argon', 'yellow'];
-  for (const [x, z, ry, kinds] of [[22.45, 16.2, -Math.PI / 2, [AR, MIX, O]], [-18.7, 17.5, Math.PI, [MIX, AR]], [-X + 1, -Z + 0.7, 0, [O, A]], [X - 1, -Z + 0.7, 0, [AR, MIX]], [-6.25, -Z + 0.45, 0, [O, A]], [6.25, -Z + 0.45, 0, [MIX, AR]], [-5.2, 17.5, Math.PI, [A, O]], [5.6, 17.5, Math.PI, [AR, MIX]]]) { bottles(k, p, x, z, ry, kinds); solid({ x, z, ry }, kinds.length * 0.36 + 0.1, 0.5); }
+  for (const [x, z, ry, kinds] of [[22.45, 16.2, -Math.PI / 2, [AR, MIX, O]], [-18.7, 17.5, Math.PI, [MIX, AR]], [-X + 1, -Z + 0.7, 0, [O, A]], [X - 1, -Z + 0.7, 0, [AR, MIX]], [-6.25, -Z + 0.45, 0, [O, A]], [6.25, -Z + 0.45, 0, [MIX, AR]], [-3.6, 17.5, Math.PI, [A, O]], [5.6, 17.5, Math.PI, [AR, MIX]]]) { bottles(k, p, x, z, ry, kinds); solid({ x, z, ry }, kinds.length * 0.36 + 0.1, 0.5); }
   const chest = { x: 22.4, z: 13.3, ry: -Math.PI / 2 }; k.at(chest.x, 0, chest.z, chest.ry).put(p.red, soft(1.3, 0.95, 0.55, 0.03), 0, 0.6, 0).put(p.red, soft(1.1, 0.4, 0.42, 0.03), 0, 1.28, -0.04).put(p.dark, box(1.24, 0.03, 0.5), 0, 1.08, 0); for (let i = 0; i < 5; i++) k.put(p.chrome, box(1.1, 0.025, 0.04), 0, 0.25 + i * 0.17, 0.29); for (let i = 0; i < 3; i++) k.put(p.chrome, box(0.9, 0.02, 0.04), 0, 1.18 + i * 0.11, 0.18); for (const x of [-0.5, 0.5]) for (const z of [-0.18, 0.18]) k.put(p.rubber, cyl(0.07, 0.05, 14), x, 0.07, z, 0, 0, Math.PI / 2); solid(chest, 1.3, 0.6);
   const comp = { x: 22.2, z: 9.3, ry: -Math.PI / 2 }; k.at(comp.x, 0, comp.z, comp.ry).put(p.air, new THREE.CapsuleGeometry(0.26, 0.9, 8, 20), 0, 0.42, 0, 0, 0, Math.PI / 2).put(p.dark, soft(0.34, 0.3, 0.32, 0.05), -0.2, 0.84, 0).put(p.cast, cyl(0.12, 0.3, 16), 0.24, 0.82, 0, 0, 0, Math.PI / 2).put(p.dark, cyl(0.17, 0.05, 20), 0.02, 0.86, 0.2, Math.PI / 2).tube(p.air, 0.02, [0.55, 0.6, 0], [0.75, 0.75, -0.1], [0.8, 0.2, -0.3], [1, 0.03, -0.4]); for (const s of [-1, 1]) k.put(p.rubber, cyl(0.11, 0.07, 18), s * 0.4, 0.11, 0.24, Math.PI / 2).put(p.dark, box(0.05, 0.2, 0.3), s * 0.4, 0.14, 0); solid(comp, 1.5, 0.6, 0, 0.7);
   k.at(-20.6, 0, 17.0, 0); for (const x of [-0.7, 0, 0.7]) k.put(p.yellow, box(0.1, 0.12, 0.9), x, 0.06, 0); for (let i = 0; i < 4; i++) k.put(i % 2 ? p.raw : p.steel, box(2, 0.025, 1), i * 0.05 - 0.07, 0.135 + i * 0.028, i % 2 * 0.05, 0, i * 0.02); solid({ x: -20.6, z: 17, ry: 0 }, 2, 1, 0, 0.26);

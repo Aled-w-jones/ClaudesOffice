@@ -32,6 +32,10 @@ This only works for sessions on the user's own computer. If you are running in t
 | `server/shots.mjs` | Spots screenshots in what an agent opened or made, and keeps copies for the wall. Also keeps the ones the user adds to a message |
 | `server/letters.mjs` | Reads what Claude told you, itself and its agents from the session's transcript |
 | `server/demo.mjs` | The pretend session |
+| `server/chat.mjs` | The Consultant: plain chat with no tools, and handing a finished plan to a session |
+| `server/maps.mjs` | Lists community maps from GameBanana, installs them and serves them. Every download is treated as hostile: size limits, only map and texture files taken out, nothing ever run |
+| `server/scenery.mjs` | Fetches the photographs outside the windows from Poly Haven, only those listed in `web/views.js`, and keeps them |
+| `web/views.js`, `web/scenery.js` | The list of real views, and the glass that shows one. Look at a photograph before you list it, and set which way it faces |
 | `web/world.js` | The building, desks and board positions |
 | `web/theme.js` | The list of themes and which one is on. The button by the door opens a menu made from this list. Everything that looks different asks `is('dungeon')`, `is('fab')` or `is('gaming')` |
 | `web/dungeon.js` | The medieval dungeon's stone, torches, candles, barrels and cages, and where finished agents stand in them |
@@ -40,16 +44,32 @@ This only works for sessions on the user's own computer. If you are running in t
 | `web/overalls.js` | The fab shop's boiler suits, goggles and welding mask, and how each metalworking job moves |
 | `web/gaming.js` | The gaming den's floor, walls, lights, PCs, chairs, arcade machines and headsets. Its dark menus are at the end of `web/style.css`, under `[data-theme="gaming"]` |
 | `web/room.js` | How big the room is and where the boards hang |
+| `web/merge.js` | Joins scenery that never moves, so the dungeon is quicker to draw |
 | `web/crew.js` | The balls, their papers and the letters |
 | `web/pastimes.js` | What people do when they aren't working: begging for tokens, phones, face masks, cold drinks |
 | `web/draw.js` | Everything drawn on papers, boards, the speech bubble and the usage clock |
 | `web/layout.js` | Where boxes and lines go on the C4 boards |
 | `web/talk.js` | The box you type to Claude in, with any screenshots, and the subtitles |
+| `web/annex.js` | The doorway, the corridor and the Consultant's room |
+| `web/breakroom.js` | The break room, and where its arcade machine and big screen are |
+| `web/arcade.js` | The arcade machine: menu, zooming in, sound, best scores and saved games, kept in the browser |
+| `web/games/` | One file per game. Each is only rules and drawing: `index.js` lists them, and `test/` has a bot play each one |
+| `web/tv.js` | The big screen. Shows Stremio's own web page in a frame behind the 3D picture, which has a hole cut in it. The frame is another site: keep it sandboxed and away from the office |
+| `web/chat.js` | The Consultant's chat window |
+| `web/mover.js` | Counter-Strike's movement rules, for the built-in and downloaded maps |
+| `web/loading.js` | The endless white room behind the Bunnyhop and Surf doors: the big screen, and a portal for each map you have. It has the camera while you're in it, as `web/play.js` does in a map |
+| `web/maps.js` | The map browser that opens from the big screen in the white room. One window, showing one kind of map at a time |
+| `web/bsp.js`, `web/wad.js`, `web/mapread.js` | Read Counter-Strike 1.6 maps and their textures, in a worker so the page never freezes |
+| `web/entities.js` | What the things in a downloaded map do: falling blocks, teleports, doors, buttons, pushes, ladders |
+| `web/mapmesh.js` | Draws a downloaded map |
+| `web/play.js` | Runs a map: drawing, clock, checkpoints, speed |
+| `web/bhop.js`, `web/surf.js` | The bunnyhop and surf maps. Their tests have bots play them, so run `npm test` after changing one |
 | `web/panel.js`, `web/walk.js`, `web/main.js` | Corner card and reader, controls, and the loop that ties it together |
 
 - There is no build step and there are no dependencies. Keep it that way: `web/vendor/three.min.js` is the whole of three.js in one file.
 - Changes in `web/` show up after a browser refresh. After changing `server/` or `hooks/`, raise the version in `.claude-plugin/plugin.json`: the next prompt in any session swaps the running office for the new one, and open pages reload. Sessions that are already open only notice new hooks after `/reload-plugins`. While you work on it, `node office.mjs stop` then `node office.mjs` does the same.
 - A hook must never slow a session. `wake.mjs` always exits 0, and the server answers at once. The one time the office holds a session back is `onStop` in `server/state.mjs`, once, for the first C4 map. It leaves scripts (`claude -p`) alone, because holding one back would replace its answer. A turn also carries on if the user typed something in the speech bubble that Claude hasn't seen yet.
-- What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user.
+- What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user. The same goes for `POST /api/chat`. A plan from the Consultant's room always says that Claude wrote it and the user asked for it to be passed on.
+- Community maps belong to the people who made them. Never put one in this repo, and keep the credit and the link to its page. Tests build their own tiny maps.
 - Text from sessions is untrusted. Draw it on a canvas or add it with `textContent`, never as HTML.
 - Run `npm test` after changing anything in `server/`. Use `node office.mjs demo` to see a busy floor without spending tokens.

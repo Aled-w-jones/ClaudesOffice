@@ -1,6 +1,8 @@
 // The medieval dungeon: its stone, wood, torches and cages. world.js puts these in place of the office's own when that theme is on.
 import * as THREE from './vendor/three.min.js';
 import { BOARDS, ROOM } from './room.js';
+import { join, still } from './merge.js';
+import { glass } from './scenery.js';
 import { sheet } from './world.js';
 
 const X = ROOM.w / 2, Z = ROOM.d / 2;
@@ -62,10 +64,31 @@ export function plank(w, h, seed, thick = 0.12) {
 /** Chain links straight down from the ceiling, for `copies`. */
 export const dangle = (x, z, from, to) => Array.from({ length: Math.max(1, Math.round((from - to) / 0.17)) }, (_, i) => [x, from - 0.085 - i * 0.17, z, i % 2 ? Math.PI / 2 : 0]);
 
+// ---------------------------------------------------------------- light
+
+/** A surface with no shine, for stone, wood and cloth. Much quicker to light than the usual kind, and there is a lot of it about. */
+export const matt = (color, { roughness, ...more } = {}) => new THREE.MeshLambertMaterial({ color, ...more });
+
+// Three.js works out a full glossy reflection of every light at every dot on the screen. With this many torches that is most of the cost
+// of the dungeon, and nobody can see it on rough stone. So a torch lights things plainly instead, and only where it reaches.
+// The other themes have no point lights, so this never touches them.
+{
+  const chunks = THREE.ShaderChunk, code = chunks.lights_fragment_begin, from = code.indexOf('RE_Direct(', code.indexOf('getPointLightInfo( pointLight,')), to = code.indexOf(';', from) + 1;
+  if (from > 0 && to > from) chunks.lights_fragment_begin = `${code.slice(0, from)}{
+			float lit = dot( geometryNormal, directLight.direction );
+			#ifdef STANDARD
+				vec3 tint = material.diffuseContribution + 0.35 * material.specularColorBlended;
+			#else
+				vec3 tint = material.diffuseColor + 0.04; // the faint sheen even rough things have
+			#endif
+			if ( directLight.visible && lit > 0.0 ) reflectedLight.directDiffuse += lit * RECIPROCAL_PI * directLight.color * tint;
+		}${code.slice(to)}`;
+}
+
 // ---------------------------------------------------------------- fire
 
-const tongue = (r, h) => {
-  const g = new THREE.SphereGeometry(r, 14, 14).applyMatrix4(new THREE.Matrix4().makeScale(1, h / r / 2, 1)).translate(0, h / 2, 0), p = g.attributes.position;
+const tongue = (r, h, round = 14, tall = 14) => {
+  const g = new THREE.SphereGeometry(r, round, tall).applyMatrix4(new THREE.Matrix4().makeScale(1, h / r / 2, 1)).translate(0, h / 2, 0), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const k = Math.max(0.03, 1 - Math.max(0, p.getY(i) / h - 0.3) * 1.25); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } return g;
 };
 /** One fire, about a metre tall: three flames inside each other. */
@@ -101,13 +124,13 @@ function cage(scene, copies, add, blocks, { x, z, gate }) {
   for (const px of run(...x)) for (const pz of z) if (!inGate(px, pz)) bars.push([px, TALL / 2, pz]);
   for (const pz of run(...z)) for (const px of x) if (!inGate(px, pz)) bars.push([px, TALL / 2, pz]);
   copies(scene, bar, iron, bars);
-  const w = x[1] - x[0], d = z[1] - z[0], cx = (x[0] + x[1]) / 2, cz = (z[0] + z[1]) / 2, rail = (rw, rd, px, y, pz) => add(new THREE.BoxGeometry(rw, 0.13, rd), rust, px, y, pz);
+  const w = x[1] - x[0], d = z[1] - z[0], cx = (x[0] + x[1]) / 2, cz = (z[0] + z[1]) / 2, rail = (rw, rd, px, y, pz) => still(add(new THREE.BoxGeometry(rw, 0.13, rd), rust, px, y, pz));
   for (const y of [0.1, 2.75, TALL]) {
     const low = y < TALL - 1; // the lower rails stop either side of the gate
     for (const pz of z) if (low && y < 1 && across && pz === z[0]) for (const s of [-1, 1]) { const end = s < 0 ? x[0] : x[1], near = gate.x + s * GATE / 2; rail(Math.abs(end - near), 0.13, (end + near) / 2, y, pz); } else rail(w + 0.13, 0.13, cx, y, pz);
     for (const px of x) if (low && y < 1 && !across && px === x[0]) for (const s of [-1, 1]) { const end = s < 0 ? z[0] : z[1], near = gate.z + s * GATE / 2; rail(0.13, Math.abs(end - near), px, y, (end + near) / 2); } else rail(0.13, d + 0.13, px, y, cz);
   }
-  for (const px of run(...x).filter((_, i) => i % 2)) add(new THREE.CylinderGeometry(0.035, 0.035, d, 6), iron, px, TALL, cz, { rx: Math.PI / 2 });
+  for (const px of run(...x).filter((_, i) => i % 2)) still(add(new THREE.CylinderGeometry(0.035, 0.035, d, 6), iron, px, TALL, cz, { rx: Math.PI / 2 }));
 
   // straw to sit on
   const straw = sheet(512, 512, { transparent: true }), rnd = dice(Math.round(cz * 10) + 977); straw.paint((c, W, H) => { c.clearRect(0, 0, W, H); for (let i = 0; i < 1500; i++) { c.strokeStyle = `hsl(${40 + rnd() * 9} ${45 + rnd() * 20}% ${34 + rnd() * 26}%)`; c.lineWidth = 2 + rnd() * 2; const px = 24 + rnd() * (W - 48), py = 24 + rnd() * (H - 48), a = rnd() * 7, l = 9 + rnd() * 15; c.beginPath(); c.moveTo(px - Math.cos(a) * l, py - Math.sin(a) * l); c.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); c.stroke(); } });
@@ -115,11 +138,11 @@ function cage(scene, copies, add, blocks, { x, z, gate }) {
 
   // the gate swings on one edge
   const door = new THREE.Group(), high = 2.68; door.position.set(across ? gate.x - GATE / 2 : gate.x, 0, across ? gate.z : gate.z - GATE / 2); door.rotation.y = across ? 0 : -Math.PI / 2; scene.add(door);
-  const hang = (g, m, px, py, pz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); o.castShadow = true; door.add(o); };
+  const hang = (g, m, px, py, pz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); o.castShadow = true; door.add(still(o)); };
   for (let i = 0; i <= 4; i++) hang(new THREE.CylinderGeometry(0.045, 0.045, high - 0.1, 8), iron, 0.06 + i * (GATE - 0.12) / 4, high / 2);
   for (const y of [0.2, 1.4, high - 0.12]) hang(new THREE.BoxGeometry(GATE, 0.1, 0.09), rust, GATE / 2, y);
   hang(new THREE.BoxGeometry(0.28, 0.34, 0.2), mat('#b08a3a', { metalness: 0.6, roughness: 0.4 }), GATE - 0.12, 1.4);
-  blocks.push([x[0], x[1], z[0], z[1]]);
+  join(door); blocks.push([x[0], x[1], z[0], z[1]]);
   const shut = door.rotation.y; let open = 0;
   return { gate, swing(want, dt) { open += (want - open) * (1 - Math.exp(-7 * dt)); door.rotation.y = shut + open * 1.75; } }; // opens outwards
 }
@@ -131,7 +154,7 @@ function candles(scene, copies, halo, spots) { // [x, y, z, height]
   const wax = new THREE.CylinderGeometry(0.05, 0.058, 1, 12).translate(0, 0.5, 0), o = new THREE.Object3D();
   const sticks = copies(scene, wax, mat('#efe3c2', { emissive: '#c98a3a', emissiveIntensity: 0.35 }), spots); spots.forEach(([x, y, z, h], i) => { o.position.set(x, y, z); o.scale.set(1, h, 1); o.updateMatrix(); sticks.setMatrixAt(i, o.matrix); });
   copies(scene, new THREE.CylinderGeometry(0.1, 0.085, 0.03, 16), mat('#6d5a35', { metalness: 0.6, roughness: 0.45 }), spots.map(([x, y, z]) => [x, y + 0.015, z]));
-  const fires = [[0.042, 0.2, '#ff9a2e', 0.85], [0.022, 0.12, '#fff0b8', 1]].map(([r, h, color, opacity]) => copies(scene, tongue(r, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), spots, false));
+  const fires = [[0.042, 0.2, '#ff9a2e', 0.85], [0.022, 0.12, '#fff0b8', 1]].map(([r, h, color, opacity]) => copies(scene, tongue(r, h, 8, 6), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), spots, false));
   const glow = more => new THREE.MeshBasicMaterial({ map: halo.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...more });
   copies(scene, new THREE.PlaneGeometry(0.8, 0.8).rotateX(-Math.PI / 2), glow({ opacity: 0.8 }), spots.map(([x, y, z]) => [x, y + 0.012, z]), false);
   const air = new THREE.BufferGeometry(); air.setAttribute('position', new THREE.Float32BufferAttribute(spots.flatMap(([x, y, z, h]) => [x, y + h + 0.09, z]), 3));
@@ -148,7 +171,7 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   /** A torch on the wall, leaning into the room. `lit` gives it a real light, which is dear, so only some have one. */
   const torch = (x, z, ry, lit) => {
     const g = new THREE.Group(); g.position.set(x, 3.1, z); g.rotation.y = ry; scene.add(g);
-    const piece = (geo, m, px, py, pz, rx = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.rotation.x = rx; g.add(o); return o; };
+    const piece = (geo, m, px, py, pz, rx = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.rotation.x = rx; g.add(still(o)); };
     piece(new THREE.BoxGeometry(0.24, 0.6, 0.06), iron, 0, 0, 0.05); piece(new THREE.CylinderGeometry(0.075, 0.05, 1.1, 10), wood, 0, 0.25, 0.28, 0.32); piece(new THREE.TorusGeometry(0.1, 0.03, 8, 18), iron, 0, 0.15, 0.25, Math.PI / 2 + 0.32); piece(new THREE.CylinderGeometry(0.15, 0.1, 0.22, 10), iron, 0, 0.76, 0.45, 0.32);
     const f = flame(0.62); f.position.set(0, 0.78, 0.47); g.add(f); fires.push(f);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); s.position.set(0, 1.08, 0.5); s.scale.setScalar(2.6); g.add(s);
@@ -159,17 +182,17 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   for (const s of [-1, 1]) torch(s * 6.25, -Z + 0.04, 0, true); // between the boards
   for (const z of [-5.8, 5.8]) torch(-X + 0.04, z, Math.PI / 2, true);
   for (const [z, lit] of [[-5.2, true], [3.4, false], [9.4, true]]) if (clear(z, 0.2)) torch(X - 0.04, z, -Math.PI / 2, lit);
-  for (const s of [-1, 1]) torch(s * 5.6, Z - 0.04, Math.PI, true);
+  for (const x of [-4.1, 5.6]) torch(x, Z - 0.04, Math.PI, true); // either side of the lift, clear of the way through to the corridor
 
   // narrow windows with bars, and the night outside
   const night = sheet(256, 384); night.paint((c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0d1230'); g.addColorStop(1, '#33406f'); c.fillStyle = g; c.fillRect(0, 0, W, H); c.fillStyle = '#f2ecd0'; c.beginPath(); c.arc(168, 96, 34, 0, 7); c.fill(); const rnd = dice(41); for (let i = 0; i < 40; i++) c.fillRect(rnd() * W, rnd() * H * 0.8, 3, 3); });
   const arch = new THREE.Shape(); arch.moveTo(-0.7, -1.1); arch.lineTo(0.7, -1.1); arch.lineTo(0.7, 0.5); arch.absarc(0, 0.5, 0.7, 0, Math.PI); arch.lineTo(-0.7, -1.1);
   const pane = new THREE.ShapeGeometry(arch, 16), at = pane.attributes.position; for (let i = 0; i < at.count; i++) pane.attributes.uv.setXY(i, at.getX(i) / 1.4 + 0.5, (at.getY(i) + 1.1) / 2.3);
-  const edge = mat('#5c5866');
-  for (const [x, z, ry] of [[X - 0.03, 6.4, -Math.PI / 2], [X - 0.03, 14.7, -Math.PI / 2], [X - 0.03, -1.2, -Math.PI / 2], [-14, Z - 0.03, Math.PI], [13.2, Z - 0.03, Math.PI], [-8.6, Z - 0.03, Math.PI], [9.2, Z - 0.03, Math.PI]]) {
+  const edge = mat('#5c5866'), view = glass(night.map);
+  for (const [x, z, ry] of [[X - 0.03, 6.4, -Math.PI / 2], [X - 0.03, 14.7, -Math.PI / 2], [X - 0.03, -1.2, -Math.PI / 2], [-14, Z - 0.03, Math.PI], [13.2, Z - 0.03, Math.PI], [-10.6, Z - 0.03, Math.PI], [9.2, Z - 0.03, Math.PI]]) {
     if (x > X - 1 && !clear(z, 1)) continue;
-    const g = new THREE.Group(); g.position.set(x, 4.5, z); g.rotation.y = ry; scene.add(g); g.add(new THREE.Mesh(pane, night.material));
-    const put = (geo, m, px, py) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, 0.06); g.add(o); };
+    const g = new THREE.Group(); g.position.set(x, 4.5, z); g.rotation.y = ry; scene.add(g); g.add(new THREE.Mesh(pane, view));
+    const put = (geo, m, px, py) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, 0.06); g.add(still(o)); };
     put(new THREE.BoxGeometry(1.8, 0.2, 0.3), edge, 0, -1.18); for (const s of [-1, 1]) put(new THREE.BoxGeometry(0.18, 1.65, 0.2), edge, s * 0.78, -0.3); put(new THREE.TorusGeometry(0.78, 0.1, 8, 24, Math.PI), edge, 0, 0.5);
     for (const dx of [-0.42, -0.14, 0.14, 0.42]) put(new THREE.CylinderGeometry(0.035, 0.035, 2.2, 8), iron, dx, 0.02);
   }

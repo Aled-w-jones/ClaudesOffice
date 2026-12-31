@@ -1,9 +1,15 @@
 // Puts it together: listens to the office feed, keeps the 3D floor in step with it, and runs the frame loop.
 import * as THREE from './vendor/three.min.js';
+import { lens as shape } from './breakroom.js';
 import { Letter, Person, STAGE_TOP } from './crew.js';
 import { chalkDust, drawC4, drawPlate, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
+import { Chat } from './chat.js';
+import { Loading } from './loading.js';
+import { Maps } from './maps.js';
 import { Panel } from './panel.js';
+import { Play } from './play.js';
 import { Talk } from './talk.js';
+import * as scenery from './scenery.js';
 import { is, theme, turnTo } from './theme.js';
 import { Walk } from './walk.js';
 import { BOARDS, DOOR, buildWorld } from './world.js';
@@ -20,9 +26,10 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' }); } catch { document.body.classList.add('flat'); }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 400);
+let beat = 2;
 /** Puts up the building in whichever theme is on. */
-function build() { document.documentElement.dataset.theme = theme().id; const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : is('fab') ? '#c3ced3' : is('gaming') ? '#070a08' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); return { ...buildWorld(place), place }; }
-let world = build();
+function build() { beat = 2; document.documentElement.dataset.theme = theme().id; const place = new THREE.Group(), sky = is('dungeon') ? '#0f0c15' : is('fab') ? '#c3ced3' : is('gaming') ? '#070a08' : '#bfe0ea'; scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 60, 150); scene.add(place); const made = buildWorld(place), lamp = o => { let lit = false; o.traverse(q => { lit ||= q.isLight; }); return lit; }; return { ...made, place, main: place.children.filter(o => !made.annex.includes(o) && o !== made.overhead && !lamp(o)) }; } // `main` is what you can't see from the break room
+scenery.start(renderer); let world = build();
 if (renderer) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
 
 // ---- pointing at things
@@ -30,7 +37,7 @@ const ray = new THREE.Raycaster(), spot = new THREE.Vector2();
 function under(x, y) {
   spot.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(spot, camera);
   const boss = people.get('main'), targets = [world.usage.mesh, ...Object.values(world.boards).map(b => b.mesh), ...[...people.values()].flatMap(p => (p.leaving ? [] : [p.ball, p.front])), ...(boss?.root.visible && boss.words.visible ? [boss.words] : [])];
-  targets.push(...world.button); const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
+  targets.push(...world.button, ...world.planner.targets); const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
   const find = (spots, W, H) => spots?.find(s => { const x = hit.uv.x * W, y = (1 - hit.uv.y) * H; return x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h; });
   if (open?.id === 'shots') { const pic = find(shotSpots, ...BOARDS.shots.px); return pic ? { type: 'shot', id: pic.id } : open; }
   const p = open?.type === 'person' && people.get(open.id); // a button on someone's paper?
@@ -63,7 +70,17 @@ const go = {
   talk: () => talk.open(),
   pick: () => { const hit = under(innerWidth / 2, innerHeight / 2); if (hit) open(hit); },
   floor: id => { picked = true; enter(id); },
-  theme: t => changeTheme(t),
+  theme: t => { stand(); changeTheme(t); },
+  view: id => scenery.choose(id), scenery: kind => scenery.next(kind),
+  room: id => { const r = world.rooms[id]; if (r) { walk.visit(r); aboveLabel(); } },
+  chat: () => chat.open(),
+  /** Sits you down at the arcade machine or the big screen, from wherever you are. */
+  arcade: () => sit(arcade, 'arcade'), tv: () => sit(tv, 'tv'), busy: () => arcade.on || tv.on,
+  maps: kind => { stand(); play.leave(false); loading.leave(false); loading.enter(kind, doorOf(kind).back); },
+  /** Our own two maps have plain ids. When you leave a map you come back out of its portal. */
+  playMap: (id, file, kind) => { const { back } = doorOf(kind), own = id === 'bhop' || id === 'surf'; maps.close(); loading.leave(false); play.after = () => loading.enter(kind, back, own ? id : `${id}/${file}`); play.enter(own ? id : `map:${id}`, back, file); },
+  /** T talks to whoever is in the room with you. Says whether it dealt with it. */
+  elsewhere: () => { if (play.on || loading.on || go.busy()) return true; if (!world.inChat(walk.pos)) return false; chat.open(); return true; },
   nth: n => { const p = [current?.main, ...(current?.agents || [])][n]; if (p) go.person(p.id); },
   person: id => { const p = people.get(id); if (!p) return; const h = p.home, d = p.main ? 4.15 : 2.2; walk.visit({ x: h.x, z: h.z + d, pitch: p.main ? -0.05 : -0.24 }); aboveLabel(); },
   board: id => { const b = BOARDS[id], d = Math.max(b.h / 2 / half(), b.w / 2 / (half() * camera.aspect * (1 - card()))) * 1.04; const s = beside(d); walk.visit({ x: b.at[0] + Math.sin(b.turn) * d - Math.cos(b.turn) * s, z: b.at[2] + Math.cos(b.turn) * d + Math.sin(b.turn) * s, y: b.behindClaude ? 3.3 : 2.9, yaw: b.turn, pitch: b.behindClaude ? 0.02 : 0.05 }); walk.viewing = id; aboveLabel(); },
@@ -71,8 +88,22 @@ const go = {
 const panel = new Panel(go), at = new THREE.Vector3();
 /** Whether Claude's speech bubble is on screen and close enough to read. */
 const bubbleInView = () => { const w = people.get('main')?.words; if (!w?.visible || !w.parent.visible) return false; w.getWorldPosition(at); if (at.distanceTo(camera.position) > 11) return false; at.project(camera); return at.z < 1 && Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.9; };
-const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : (hit.type === 'theme' && world.press(), panel.show(hit)));
-walk.shift = () => -beside(34);
+const talk = new Talk(go, bubbleInView), maps = new Maps(go), chat = new Chat(go, () => ({ current, floors: list() })), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'chat' ? chat.open() : hit.type === 'arcade' ? go.arcade() : hit.type === 'tv' ? go.tv() : (hit.type === 'theme' && world.press(), panel.show(hit)));
+const play = new Play({ walk, camera, renderer, go }), loading = new Loading({ walk, camera, renderer, maps, calm, play: go.playMap }), doorOf = kind => world.doors.find(d => d.id === kind) || world.doors[0];
+
+// ---- the arcade machine and the big screen in the break room. If either won't load, the office opens without it
+const asleep = { on: false, enter() {}, leave() {}, frame() {}, idle() {} }; let arcade = asleep, tv = asleep, rested = '';
+const kit = { walk, camera, renderer, go, calm, world: { get arcade() { return world.arcade; }, get tv() { return world.tv; } } }; // always the building that is up now
+import('./arcade.js').then(m => { arcade = new m.Arcade(kit); }).catch(e => console.warn('The arcade machine is out of order.', e)); import('./tv.js').then(m => { tv = new m.Tv(kit); }).catch(e => console.warn('The big screen is out of order.', e));
+function stand() { arcade.leave(false); tv.leave(false); }
+function sit(seat, id) { if (seat.on || seat === asleep) return; stand(); play.leave(false); loading.leave(false); chat.close(); document.querySelector('#reader').close(); if (walk.far || walk.trip || !world.inBreak(walk.pos)) { const s = world[id].stand; walk.far = false; walk.trip = null; walk.pos.set(s.x, s.y, s.z); walk.yaw = s.yaw; walk.pitch = 0; } rested = id; seat.enter(); }
+/** Walking up to one starts it. It won't start again until you have stepped away. */
+function sitDown() {
+  if (walk.game || walk.far || walk.trip) return; const { x, z } = walk.pos, id = ['arcade', 'tv'].find(k => { const b = world[k].box; return x > b[0] && x < b[1] && z > b[2] && z < b[3]; }) || '';
+  if (id !== rested) { rested = id; if (id) sit(id === 'tv' ? tv : arcade, id); }
+}
+document.head.append(Object.assign(document.createElement('style'), { textContent: 'body[data-seat] :is(#pass, #tools, #hint, #speed, #cross) { display: none !important; } body[data-seat] #alert { left: 16px; transform: none; max-width: min(300px, calc(100vw - 32px)); z-index: 60; }' })); // Claude can still get your attention
+walk.shift = () => -beside(34); walk.areas = world.areas;
 const aboveLabel = () => { document.querySelector('#above').textContent = walk.far ? 'Walk around' : 'See from above'; };
 
 // ---- what the mouse is doing, and how to change it
@@ -123,7 +154,7 @@ function changeTheme(to) {
   setTimeout(() => { // once the menu has gone
     for (const p of people.values()) p.dispose(); people.clear(); for (const l of letters.splice(0)) scene.remove(l.o); scene.remove(world.place);
     world.place.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.dispose?.(); });
-    turnTo(to); world = build(); walk.blocks = world.blocks; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
+    turnTo(to); world = build(); walk.blocks = world.blocks; walk.areas = world.areas; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
   }, 60);
 }
 
@@ -136,12 +167,16 @@ const JOBS = {
   ...Object.fromEntries(['context', 'containers', 'components'].map(l => [l, [f => [f.c4.data[l], f.c4.live, f.c4.problems, f.c4.source], (c, W, H, f) => drawC4(c, W, H, f, l)]])),
 };
 const order = Object.keys(JOBS);
-/** Redraws at most one board per frame, in turn, so a busy swarm never makes walking stutter. */
-function paintOneBoard() {
+const sight = new THREE.Frustum(), lens = new THREE.Matrix4(), boardAt = {}; let nextLook = 0;
+/** Redraws one board, taking turns. A board you can't see waits until you can, and one that keeps changing is redrawn about once a second. */
+function paintOneBoard(now) {
+  if (now < nextLook) return; sight.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   for (let i = 0; i < order.length; i++) {
     const id = order.shift(); order.push(id); const [key, draw] = JOBS[id], k = JSON.stringify(key(current));
-    if (boardKeys[id] !== k) { boardKeys[id] = k; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => { draw(c, W, H, current); if (is('dungeon') && id !== 'sign' && id !== 'shots') chalkDust(c, W, H); }); if (id === 'sign') world.plate?.paint((c, W, H) => drawPlate(c, W, H, current)); return; }
+    if (boardKeys[id] === k || (boardKeys[id] !== undefined && (now - boardAt[id] < 900 || (id !== 'sign' && !sight.intersectsObject(world.boards[id].mesh))))) continue;
+    { boardKeys[id] = k; boardAt[id] = now; (id === 'sign' ? world.sign : world.boards[id]).paint((c, W, H) => { draw(c, W, H, current); if (is('dungeon') && id !== 'sign' && id !== 'shots') chalkDust(c, W, H); }); if (id === 'sign') world.plate?.paint((c, W, H) => drawPlate(c, W, H, current)); return; }
   }
+  nextLook = now + 200; // nothing to do just now
 }
 
 // ---- the feed
@@ -162,32 +197,41 @@ const feed = new EventSource('/feed');
 feed.addEventListener('hello', e => { panel.status(''); const d = JSON.parse(e.data), keep = current?.id; if (version && version !== d.version) { location.reload(); return; } version = d.version; usage = d.usage || {}; paintUsage(); floors.clear(); for (const f of d.floors) floors.set(f.id, f); if (keep && floors.has(keep)) { current = floors.get(keep); sync(false); panel.floors(list(), current); } else { current = null; for (const p of people.values()) p.dispose(); people.clear(); const b = best(); if (b) enter(b.id); else panel.floors([], null); } });
 feed.addEventListener('floor', e => arrived(JSON.parse(e.data)));
 feed.addEventListener('usage', e => { usage = JSON.parse(e.data); paintUsage(); });
+feed.addEventListener('chat', e => chat.hear(JSON.parse(e.data)));
+feed.addEventListener('chat-bit', e => chat.bit(JSON.parse(e.data)));
+feed.addEventListener('map', e => maps.hear(JSON.parse(e.data)));
 feed.addEventListener('gone', e => { const id = JSON.parse(e.data); floors.delete(id); if (current?.id === id) { picked = false; const b = best(); if (b) enter(b.id); else { current = null; for (const p of people.values()) p.dispose(); people.clear(); } } panel.floors(list(), current); });
 feed.onerror = () => panel.status('The office has closed. It reopens with your next Claude session, or run: node office.mjs');
 
 setInterval(() => { if (floors.size) panel.floors(list(), current); if (panel.open) panel.fill(current); }, 15_000);
 
 // ---- the frame loop
-function resize() { const w = innerWidth, h = innerHeight; renderer?.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer?.setSize(w, h, false); camera.aspect = w / h; camera.fov = w / h < 0.8 ? 74 : 62; camera.updateProjectionMatrix(); }
+function resize() { const w = innerWidth, h = innerHeight, { aspect, fov } = shape(w, h); renderer?.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer?.setSize(w, h, false); camera.aspect = aspect; camera.fov = fov; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
 let last = performance.now();
 renderer?.setAnimationLoop(now => {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  walk.frame(dt); aim(now); if (!calm.matches) world.flicker(now / 1000); world.overhead.visible = camera.position.y < 6.5;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; scenery.frame(dt, calm.matches);
+  walk.frame(dt); if (play.on) { play.render(); return; } if (loading.on) { loading.render(); return; } // the office waits while you're in the white room or one of the maps
+  const door = !walk.far && !walk.trip && world.doors.find(d => walk.pos.x > d.box[0] && walk.pos.x < d.box[1] && walk.pos.z > d.box[2] && walk.pos.z < d.box[3]); if (door) { chat.close(); loading.enter(door.id, door.back); return; } // each has its own white room, with its own maps
+  sitDown(); const seated = go.busy(), away = world.inBreak(camera.position); if (seated) document.body.dataset.seat = arcade.on ? 'arcade' : 'tv'; else delete document.body.dataset.seat;
+  for (const seat of [arcade, tv]) if (!seat.on) seat.idle(dt, away);
+  world.planner.frame(dt, camera, chat, calm.matches); if (!seated) aim(now); if (!calm.matches) world.flicker(now / 1000); world.overhead.visible = camera.position.y < 6.5;
   const aside = walk.viewing === 'shots'; for (const o of world.throne) o.visible = !aside; // the screenshots hang behind Claude, so he steps aside while you look
   if (current) {
     const boss = people.get('main'); if (boss) boss.root.visible = boss.board.visible = !aside;
-    let budget = 2;
+    let budget = away ? 0 : 1; // one paper or one board per frame, so a busy swarm never makes walking stutter
     for (const [id, p] of people) {
       if (p.frame(dt, camera, walk.far)) { p.dispose(); people.delete(id); continue; }
-      if (budget && (p.stale || (p.data.now && now - p.painted > 10_000))) { p.paint(current); budget--; }
+      if (budget && (p.stale || (p.data.now && now - p.painted > 10_000))) { if (p.paint(current)) budget--; }
     }
-    paintOneBoard();
+    if (budget) paintOneBoard(now);
   }
   world.shop?.frame(dt, calm.matches);
   for (const c of world.cages) c.swing([...people.values()].some(p => p.path.length && Math.hypot(p.at.x - c.gate.x, p.at.z - c.gate.z) < 2.6) ? 1 : 0, dt);
   for (let i = letters.length - 1; i >= 0; i--) if (letters[i].frame(dt)) letters.splice(i, 1);
-  renderer.render(scene, camera);
+  renderer.shadowMap.autoUpdate = !away && (!is('dungeon') || !(beat = (beat + 1) % 3)); // by moonlight, every third frame is plenty
+  const out = away ? [...world.main, ...[...people.values()].flatMap(p => [p.root, p.board, p.pole]), ...letters.map(l => l.o)].filter(o => o?.visible) : []; for (const o of out) o.visible = false; // the main room and its shadows wait while you have your break
+  renderer.render(scene, camera); for (const o of out) o.visible = true;
 });
-window.office = { walk, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };
+window.office = { walk, play, loading, chat, maps, get arcade() { return arcade; }, get tv() { return tv; }, get world() { return world; }, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };

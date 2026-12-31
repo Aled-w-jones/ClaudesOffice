@@ -50,6 +50,65 @@
   <button id="demo" type="button">Watch a pretend session</button>
 </div>
 
+<dialog id="chat" aria-labelledby="chat-title">
+  <div class="sheet" tabindex="-1">
+    <header>
+      <button id="chat-list" type="button" aria-expanded="false" aria-controls="chat-old">Chats</button>
+      <h2 id="chat-title">New chat</h2>
+      <button id="chat-new" type="button">New chat</button>
+      <button id="chat-close" type="button" title="Esc closes it too">Close</button>
+    </header>
+    <div class="middle">
+      <div id="chat-log" role="region" aria-label="Conversation" tabindex="0">
+        <div id="chat-empty">
+          <h3>What are we planning?</h3>
+          <p>Talk a project through with Claude here. When the plan is ready, tell him to pass it on, and Claude Code gets to work. He can’t see your files from this room.</p>
+          <div id="chat-start"></div>
+        </div>
+        <div id="chat-messages"></div>
+      </div>
+      <button id="chat-jump" type="button" hidden>Latest</button>
+      <nav id="chat-old" aria-label="Earlier chats" hidden></nav>
+    </div>
+    <form id="chat-form">
+      <p id="chat-note" role="alert" hidden></p>
+      <div class="field">
+        <textarea id="to-planner" rows="1" maxlength="8000" aria-label="Message to Claude" placeholder="Message Claude"></textarea>
+        <footer>
+          <label id="chat-to"><span>Plans go to:</span> <select id="chat-floor"></select></label>
+          <span id="chat-nobody" hidden>No Claude Code session is open, so plans have nowhere to go yet.</span>
+          <span id="chat-left" role="status"></span>
+          <button id="chat-stop" type="button" hidden>Stop</button>
+          <button id="chat-send" type="submit">Send</button>
+        </footer>
+      </div>
+    </form>
+    <p id="chat-status" class="unseen" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="maps" aria-labelledby="maps-title">
+  <div class="sheet">
+    <header>
+      <h2 id="maps-title">Bunnyhop maps</h2>
+      <div id="maps-tabs" role="tablist" aria-label="Which maps"></div>
+      <button id="maps-close" type="button" title="Esc closes it too">Close</button>
+    </header>
+    <form id="maps-find" role="search">
+      <input id="maps-search" type="search" maxlength="80" autocomplete="off" spellcheck="false" aria-label="Search for a map" placeholder="Search for a map">
+      <label id="maps-order"><span>Sort by</span> <select id="maps-sort"></select></label>
+    </form>
+    <div id="maps-list" role="tabpanel">
+      <ul id="maps-grid"></ul>
+      <div id="maps-note" hidden></div>
+      <button id="maps-more" type="button" hidden>Show more maps</button>
+      <div id="maps-end"></div>
+    </div>
+    <footer>Maps come from GameBanana and belong to the people who made them.</footer>
+    <p id="maps-status" class="unseen" role="status"></p>
+  </div>
+</dialog>
+
 <dialog id="reader" aria-labelledby="reader-title">
   <header><h2 id="reader-title"></h2><form method="dialog"><button aria-label="Close">Close</button></form></header>
   <div class="body" tabindex="0"></div>
