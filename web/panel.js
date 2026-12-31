@@ -44,8 +44,8 @@ export class Panel {
     for (const s of ['#pass', '#tools', '#alert']) $(s).addEventListener('click', e => { if (e.detail) $('#view').focus({ preventScroll: true }); }); // so Space jumps, rather than pressing the button again
     addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || d.open || go.busy() || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.code === 'KeyV') go.above(); if (e.code === 'KeyM') go.mouse(); if (e.code === 'KeyH') $('#fold').click(); if (e.code === 'KeyF') go.pick(); if (e.code === 'KeyG') go.games(); const n = /^Digit([1-9])$/.exec(e.code)?.[1]; if (n) go.nth(+n - 1); });
     $('#walls').append(...[['shots', 'Screenshots'], ['kanban', 'Kanban'], ['context', 'C4'], ['team', 'Who does what'], ['messages', 'Messages']].map(([id, name]) => el('button', { type: 'button', id: `to-${id}`, onclick: () => go.board(id) }, name)));
-    const room = ([id, name]) => el('button', { type: 'button', id: `to-room-${id}`, onclick: () => (id === 'bhop' || id === 'surf' ? go.maps(id) : go.room(id)) }, name);
-    this.rooms = el('div.rooms', { role: 'group', 'aria-label': 'Rooms', hidden: true }, [['office', 'Back to the office'], ['break', 'Break room'], ['bhop', 'Bunnyhop'], ['surf', 'Surf']].map(room)); $('#walls').append(room(['chat', 'Consultant']), this.rooms);
+    const room = ([id, name]) => el('button', { type: 'button', id: `to-room-${id}`, onclick: () => (id === 'bhop' || id === 'surf' ? go.maps(id) : id === 'drawing' ? go.drawing() : go.room(id)) }, name);
+    this.rooms = el('div.rooms', { role: 'group', 'aria-label': 'Rooms', hidden: true }, [['office', 'Back to the office'], ['break', 'Break room'], ['bhop', 'Bunnyhop'], ['surf', 'Surf']].map(room)); $('#walls').append(room(['chat', 'Consultant']), room(['drawing', 'Drawing board']), this.rooms);
     // On the window rather than the reader: flipping replaces the button you clicked, and the reader would stop hearing keys.
     addEventListener('keydown', e => { const n = { ArrowRight: 1, ArrowLeft: -1 }[e.code]; if (!n || !d.open || this.open?.type !== 'shot' || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); this.flip(n); });
   }
@@ -56,14 +56,22 @@ export class Panel {
   floors(all, current) {
     if (this.later('floors', () => this.floors(all, current))) return;
     swap($('#floors'), all.map(f => { const busy = f.agents.filter(a => !['done', 'failed', 'idle'].includes(a.status)).length, need = [f.main, ...f.agents].some(p => p.status === 'needs-you'), free = ['idle', 'failed'].includes(f.main.status) && !busy, quiet = !free && !f.ended && Date.now() - f.seenAt > 600_000;
-      return el('button.floor', { type: 'button', 'data-k': f.id, 'aria-pressed': String(f.id === current?.id), onclick: () => this.go.floor(f.id) }, el('b', null, String(f.floor)), el('span', null, f.project, f.demo ? ' (demo)' : ''), el(`i${need ? '.need' : ''}`, null, need ? 'Needs you' : f.ended ? 'Closed' : quiet ? `Quiet for ${ago(f.seenAt)}` : busy ? `${busy + 1} working` : free ? 'Free' : 'Working')); }));
+      return el('button.floor', { type: 'button', 'data-k': f.id, 'aria-pressed': String(f.id === current?.id), onclick: () => this.go.floor(f.id) }, el('b', null, String(f.floor)), el('span', null, f.project, f.demo ? ' (demo)' : ''), el(`i${need ? '.need' : ''}`, null, f.waiting ? 'Waiting for Claude' : need ? 'Needs you' : f.ended ? 'Closed' : quiet ? `Quiet for ${ago(f.seenAt)}` : busy ? `${busy + 1} working` : free ? 'Free' : 'Working')); }));
     $('#empty').hidden = all.length > 0; $('#pass').hidden = !all.length;
   }
 
+  /** On a floor that Claude hasn't connected from yet: what to do next, and the buttons to do it with. */
+  waits(f) {
+    if (this.later('waits', () => this.waits(f))) return; const box = $('#waiting'), w = f?.waiting; this.on = f; box.hidden = !w; if (!w) { this.stuck = null; box.replaceChildren(); return; }
+    if (this.stuck?.id !== f.id) this.stuck = { id: f.id, why: '' }; const at = this.stuck, act = (name, body, strong = '') => el(`button${strong}`, { type: 'button', 'data-k': name, disabled: !!at.busy, onclick: async () => { Object.assign(at, { busy: true, why: '' }); this.waits(this.on); const r = await this.go.waiting({ ...body, floor: f.id }); at.busy = false; at.why = r.why || ''; if (this.on?.id === f.id) this.waits(this.on); } }, name);
+    swap(box, [el('p', null, w.text), at.why && at.why !== w.text && el('p.bad', null, at.why), el('div', null, act('Open in VS Code', { do: 'code' }, '.strong'), w.step === 'open' && act('Start Claude', { do: 'code', start: true }), act('Hide this floor', { do: 'hide' }))].filter(Boolean));
+  }
+
   staff(f) {
+    this.waits(f);
     if (this.later('staff', () => this.staff(f))) return;
     const rows = [f.main, ...f.agents].map(p => el(`button.who${p.status === 'needs-you' ? '.need' : ''}${['done', 'failed'].includes(p.status) ? '.over' : ''}`, { type: 'button', 'data-k': p.id, onclick: () => this.go.person(p.id) }, face(p, 34), el('span', null, el('b', null, p.name), el('small', null, line(p)))));
-    swap($('#staff'), rows); $('#to-shots').textContent = `Screenshots${f.shots?.length ? ` (${f.shots.length})` : ''}`;
+    swap($('#staff'), f.waiting ? [] : rows); $('#to-shots').textContent = `Screenshots${f.shots?.length ? ` (${f.shots.length})` : ''}`;
     const asking = [f.main, ...f.agents].find(p => p.status === 'needs-you'), key = asking ? `${asking.id}:${asking.ask?.text}` : ''; if (key !== this.asked) { this.asked = key; $('#alert').replaceChildren(...(asking ? [el('button', { type: 'button', onclick: () => this.go.person(asking.id) }, face(asking, 34), el('span', null, el('b', null, `${asking.name} needs you`), el('small', null, asking.ask?.text || '')))] : [])); }
     document.title = `${asking ? '(!) ' : ''}Claude’s Office: ${f.project} Floor`;
   }
@@ -113,6 +121,7 @@ export class Panel {
   }
 
   person(p, f) {
+    if (f.waiting) return [[face(p, 46), el('span', null, p.name, el('small', null, 'Waiting for Claude'))], [el('section.now', null, el('h3', null, 'He hasn’t connected yet'), el('p', null, f.waiting.text)), el('p.soft', null, 'The buttons are on the card in the corner.')]];
     const main = p.id === 'main', over = ['done', 'failed'].includes(p.status), mine = (f.shots || []).filter(s => s.who === p.id), sent = (f.shots || []).filter(s => main && p.tags?.some(t => t.shot === s.id));
     return [[face(p, 46), el('span', null, p.name, el('small', null, [main ? p.role : `${p.role} in ${DEPTS[p.dept]?.name || 'the lobby'}`, p.model].filter(Boolean).join(', ')))], [
       main && el('div.tabs', null, el('button.strong', { type: 'button', onclick: () => { $('#reader').close(); this.go.talk(); } }, 'Talk to Claude'), el('button', { type: 'button', 'data-k': 'letters', onclick: () => this.show({ type: 'letters', to: 'all' }) }, `Agent messages${f.letters ? ` (${f.letters})` : ''}`)),

@@ -1,5 +1,6 @@
 // Keeps track of every session and agent by listening to Claude Code's hook events.
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ACTIVITY, DEPARTMENTS, clean, department, describe, nextTime, oneLine, outOfTokens, plain, yourWords } from './describe.mjs';
@@ -14,6 +15,7 @@ const MIN = 60_000;
 const QUIET = 10_000; // a session heard from this recently is open, whatever anyone says
 const DOUBTED = 30 * MIN; // the same, for one we have wrongly judged closed before
 const HIDDEN_FOR = 24 * 60 * MIN, MOST_HIDDEN = 12; // closed floors, kept in case their chats are opened again
+const PATIENCE = 90_000; // how long Claude may take to connect before a floor says what to do
 const GENERIC = /^(general-purpose|claude|explore|plan|workflow.*|)$/i;
 // Prompts Claude Code sends itself, such as an agent reporting back. They aren't requests from you.
 const MACHINE = /^\s*<(task-notification|teammate-message|system-reminder|local-command|command-name|command-message|bash-|cross-session|channel|agent-)/i;
@@ -24,6 +26,7 @@ const MAP_FIRST = `Before you finish: this project still has no C4 map, and the 
 const MOST_PICTURES = 6; // with one message
 const FROM_YOU = 'The user typed this to you in your speech bubble in Claude\'s Office, the 3D view of this session:';
 const FROM_PLANNER = 'This was passed on from the Consultant\'s room in Claude\'s Office, the 3D view of this session:';
+const FROM_BOARD = 'This was passed on from the drawing board in Claude\'s Office, the 3D view of this session:';
 const MOST_TEXT = 8000, MOST_PLAN = 24_000; // characters you may type, and characters in a plan from the Consultant's room
 const isOver = a => a.status === 'done' || a.status === 'failed', isFree = a => ['idle', 'waiting', 'failed'].includes(a.status);
 
@@ -41,17 +44,20 @@ function tidy(s) {
   s.title = oneLine(yourWords(s.title, { cut: true, bare: true }).text, 60); return s;
 }
 
+const fold = p => { const full = path.resolve(p || '.'); return process.platform === 'win32' ? full.toLowerCase() : full; }, sameFolder = (a, b) => fold(a) === fold(b); // VS Code writes c: where a terminal has C:
+
 export class Office extends EventEmitter {
-  constructor({ saveFile = null, shotsDir = null, chats = null } = {}) {
-    super();
+  constructor({ saveFile = null, shotsDir = null, chats = null, patience = PATIENCE } = {}) {
+    super(); this.patience = patience;
     this.sessions = new Map();
+    this.waiting = new Map(); // floors of projects that Claude hasn't connected from yet. They are kept apart, so nothing can be sent to one as if he were there
     this.hidden = new Map(); // floors whose chats have closed. Nobody sees them, but the next event brings one back as it was
     this.chats = chats; this.strikes = new WeakMap(); // who to ask which chats are open, and how many times running each was said to be closed
     this.saveFile = saveFile;
     this.letters = new Letters();
     this.ears = new Map(); // who in each session is waiting to hear from you
     this.usage = {}; // how much of your limits you have used: { five_hour: { used, resets, at }, seven_day }
-    this.load();
+    this.load(); if (this.saveFile) this.loadWaiting();
     for (const s of this.sessions.values()) this.catchUp(s);
     this.shots = shotsDir && new Shots(shotsDir); this.shots?.tidy([...this.sessions.keys(), ...this.hidden.keys()]);
   }
@@ -74,6 +80,7 @@ export class Office extends EventEmitter {
     }
     s.seenAt = Date.now(); s.shots ||= [];
     if (ev.entrypoint) s.scripted = /^sdk/.test(ev.entrypoint); // claude -p and the SDK: someone else is reading the answer
+    if (this.waiting.size && ev.hook_event_name !== 'SessionEnd') this.moveIn(s, ev.cwd);
     if (isPid(ev.claude?.pid) && typeof ev.claude.host === 'string') { const { pid, host } = ev.claude; s.proc = { pid, host, at: Date.now(), listed: s.proc?.pid === pid && s.proc.host === host && s.proc.listed }; } // from hooks/wake.mjs
     if (ev.transcript_path) s.transcript = ev.transcript_path;
     if (ev.session_title) s.title = oneLine(yourWords(ev.session_title, { cut: true, bare: true }).text, 60);
@@ -89,13 +96,50 @@ export class Office extends EventEmitter {
   /** Picks up anything new Claude has told you, itself or its agents. */
   catchUp(s) { this.letters.read(s).then(fresh => { if (fresh) this.changed(s); }).catch(() => {}); }
 
-  freeFloor(wanted = 0) { const used = new Set([...this.sessions.values()].map(x => x.floor)); if (wanted && !used.has(wanted)) return wanted; let floor = 1; while (used.has(floor)) floor++; return floor; }
+  freeFloor(wanted = 0) { const used = new Set([...this.sessions.values(), ...this.waiting.values()].map(x => x.floor)); if (wanted && !used.has(wanted)) return wanted; let floor = 1; while (used.has(floor)) floor++; return floor; }
 
   /** Its chat has closed, so the floor leaves the list. Anyone still waiting to hear from you is left waiting, in case we are wrong. */
   hide(s) {
     this.sessions.delete(s.id); this.hidden.set(s.id, s); s.hiddenAt = Date.now(); this.strikes.delete(s); this.letters.drop(s.id); this.emit('gone', s.id); this.save();
     // Editors open and drop chats nobody ever used, so those are the first to go when there are too many.
     const used = x => x.requests.length > 0; for (const x of [...this.hidden.values()].sort((a, b) => used(b) - used(a) || b.hiddenAt - a.hiddenAt).slice(MOST_HIDDEN)) this.forget(x);
+    if (s.wait && !s.requests.length) this.expect({ ...s.wait, floor: s.floor, step: 'closed' }); // it was opened for a new project and closed again before you had asked for anything, so the floor waits as it did before
+  }
+
+  // ---------------------------------------------------------------- floors that are waiting for Claude
+
+  /** Gives a project its floor before Claude has connected, or says how opening it is going. `project` is what the drawing board calls it. Null if he is there already. */
+  expect({ root, name, project, floor = 0, step = 'opening', why = '' }) {
+    const here = [...this.sessions.values()].filter(s => !s.demo && !s.scripted && sameFolder(s.root, root)); if (here.some(s => !s.ended)) return null; for (const s of here) { delete s.wait; this.hide(s); }
+    let w = this.expected(root); if (!w) {
+      w = { id: randomUUID(), floor: this.freeFloor(floor), root, project: name, title: '', model: '', demo: false, startedAt: Date.now(), seenAt: Date.now(), ended: false, agents: {}, past: [], requests: [], tasks: {}, messages: [], shots: [], c4: loadC4(root) };
+      w.agents.main = this.newAgent(w, 'main', 'main'); this.waiting.set(w.id, w);
+    }
+    w.wait = { project, step, why, since: Date.now(), late: false }; this.keepWaiting(); this.emit('change', w.id); return w;
+  }
+  expected(root) { return [...this.waiting.values()].find(w => sameFolder(w.root, root)) || null; }
+  /** You don't want the floor any more. The project and its boards are left alone. */
+  dismiss(id) { if (!this.waiting.delete(id)) return false; this.keepWaiting(); this.emit('gone', id); return true; }
+
+  /** Claude has connected from a project whose floor was waiting, so it is his now. The page is told by `took`, and follows him. */
+  moveIn(s, cwd) {
+    if (s.demo || s.scripted) return; const w = [...this.waiting.values()].find(x => sameFolder(x.root, s.root) || (cwd && sameFolder(x.root, cwd))); if (!w) return;
+    this.waiting.delete(w.id); Object.assign(s, { floor: w.floor, took: w.id, wait: { root: w.root, name: w.project, project: w.wait.project } }); this.keepWaiting();
+  }
+
+  /** What a waiting floor tells you to do next. */
+  advice({ step, why, late }) {
+    if (step === 'failed') return why; if (step === 'opening') return 'Opening the project in VS Code.'; if (step === 'closed') return 'Claude closed before you had asked him for anything. Press Open in VS Code to bring him back.';
+    return late ? `Claude hasn’t connected yet. In VS Code, answer any question it’s asking. If Claude isn’t open there, press Start Claude. Then send him a message, because that’s when he connects. If he still doesn’t show up, type /reload-plugins there.${why ? ` ${why}` : ''}`
+      : why || 'VS Code is opening. It may ask whether you trust the folder, and whether a link may open Claude Code. Once Claude is open, send him a message: that’s when he connects here.';
+  }
+
+  /** These are kept in a file of their own, because they aren't sessions. */
+  get waitFile() { return this.saveFile && path.join(path.dirname(this.saveFile), 'waiting-floors.json'); }
+  keepWaiting() { if (this.waitFile) try { fs.mkdirSync(path.dirname(this.waitFile), { recursive: true }); fs.writeFileSync(this.waitFile, JSON.stringify([...this.waiting.values()].map(w => ({ root: w.root, name: w.project, floor: w.floor, ...w.wait })))); } catch { /* the office still works without a memory */ } }
+  loadWaiting() {
+    let all = []; try { all = JSON.parse(fs.readFileSync(this.waitFile, 'utf8')); } catch { /* none */ }
+    for (const w of Array.isArray(all) ? all : []) if (typeof w?.root === 'string' && typeof w.name === 'string' && fs.existsSync(w.root)) this.expect({ ...w, step: w.step === 'opening' ? 'open' : w.step });
   }
 
   /** Brings a hidden floor back, under its old number if nobody has taken it. */
@@ -274,11 +318,11 @@ export class Office extends EventEmitter {
       return;
     }
     for (const n of told) { n.status = 'heard'; const ear = this.ears.get(s.id); if (ear && n.by === 'mod') ear.seen = Date.now(); } // it was only waiting for a long step to end
-    this.request(s, told[0]?.text ?? text, midTurn, told[0]?.pics);
+    const asked = this.request(s, told[0]?.text ?? text, midTurn, told[0]?.pics); for (const n of told) n.request = asked;
     if (!s.briefed) return this.brief(s, ev);
   }
 
-  /** You asked for something: it goes on the Kanban and on Claude's paper. */
+  /** You asked for something: it goes on the Kanban and on Claude's paper. Gives its id there. */
   request(s, prompt, midTurn, pics = []) {
     const main = s.agents.main, { text, tags } = yourWords(prompt); tags.push(...pics.map(p => ({ kind: 'Screenshot', label: p.name, title: p.name, shot: p.id }))); if (!midTurn) this.closeRequest(s, 'stopped', 'This one never finished');
     s.requests.push({ id: `r${s.requestNo = (s.requestNo || 0) + 1}`, text: clean(text, 4000), tags, t: Date.now(), status: 'doing', endedAt: null });
@@ -286,18 +330,19 @@ export class Office extends EventEmitter {
     main.job = clean(text, 4000); main.tags = tags; main.saying = ''; main.result = ''; main.startedAt = Date.now(); main.endedAt = null;
     this.message(s, 'you', 'main', text, 'request', tags);
     for (const a of Object.values(s.agents)) if (a.id !== 'main' && isOver(a)) this.retire(s, a);
+    return `r${s.requestNo}`;
   }
 
   // ---------------------------------------------------------------- the speech bubble
 
   /** Something you typed into Claude's speech bubble, with any screenshots you added: [{ name, data }], in base64. It is passed on at the first chance there is.
-   * A `plan` ({ title, text }) comes from server/chat.mjs instead: `text` says so to Claude, and he is never told that you typed it. */
+   * A `plan` ({ title, text }) comes from server/chat.mjs instead, or from server/board.mjs, which adds from: 'board': `text` says so to Claude, and he is never told that you typed it. */
   tell(id, text, pictures = [], plan = null) {
     const s = this.sessions.get(id); text = String(text || '').trim(); if (!s || s.ended || s.scripted || !(text || pictures.length) || text.length > (plan ? MOST_PLAN : MOST_TEXT) || pictures.length > MOST_PICTURES) return null; // cutting in on a script would spoil its answer
     const pics = pictures.length ? this.shots?.attach(s, pictures) : []; if (!pics) return null;
     // Only text can be passed on, so Claude is told where each picture is. `give` is what he gets, and `text` is what the office shows.
     const give = [text, pics.map(p => `[Screenshot attached. Open it with Read: ${p.path}]`).join('\n')].filter(Boolean).join('\n\n');
-    const note = { id: `n${s.noteNo = (s.noteNo || 0) + 1}`, text: plan ? `Plan from the Consultant's room: ${plan.title}\n\n${plan.text}` : text || (pics.length === 1 ? 'Shared a screenshot' : `Shared ${pics.length} screenshots`), give, pics: pics.map(({ id, name }) => ({ id, name })), t: Date.now(), status: 'waiting', ...(plan && { plan: true }) }; s.notes = [...(s.notes || []), note].slice(-20);
+    const note = { id: `n${s.noteNo = (s.noteNo || 0) + 1}`, text: plan?.from === 'board' ? `Task from the drawing board: ${plan.title}` : plan ? `Plan from the Consultant's room: ${plan.title}\n\n${plan.text}` : text || (pics.length === 1 ? 'Shared a screenshot' : `Shared ${pics.length} screenshots`), give, pics: pics.map(({ id, name }) => ({ id, name })), t: Date.now(), status: 'waiting', ...(plan && { plan: plan.from || true }) }; s.notes = [...(s.notes || []), note].slice(-20);
     if (s.demo) setTimeout(() => { this.heard(s, note, true); s.agents.main.saying = 'I heard you! But this shop is only pretend, so nothing will come of it. Hook a real session in and tell me again.'; this.changed(s); }, 1500).unref();
     else this.passOn(s);
     this.changed(s); return note;
@@ -327,17 +372,17 @@ export class Office extends EventEmitter {
   passOn(s) {
     const ear = this.ears.get(s.id), note = s.notes?.find(n => n.status === 'waiting'), free = isFree(s.agents.main); if (!ear || !note || ear.stopped) return;
     const by = this.modHere(s) ? 'mod' : free ? 'hook' : null, give = by && ear[by]; if (!give) return;
-    Object.assign(note, { status: 'handed', by, at: Date.now() }); ear[by] = null; give({ id: note.id, text: note.give || note.text, from: note.plan ? FROM_PLANNER : FROM_YOU, busy: !free });
+    Object.assign(note, { status: 'handed', by, at: Date.now() }); ear[by] = null; give({ id: note.id, text: note.give || note.text, from: note.plan === 'board' ? FROM_BOARD : note.plan ? FROM_PLANNER : FROM_YOU, busy: !free });
   }
 
   /** While Claude works, a message rides along with the answer to one of his hooks, so he sees it at his next step. */
   slip(s, hook) {
     const notes = (s.notes || []).filter(n => n.status === 'waiting'); if (!notes.length || this.modHere(s)) return null;
     for (const n of notes) this.heard(s, n, true);
-    return { hookSpecificOutput: { hookEventName: hook, additionalContext: [[FROM_YOU, notes.filter(n => !n.plan)], [FROM_PLANNER, notes.filter(n => n.plan)]].filter(([, some]) => some.length).map(([from, some]) => `${from}\n\n${some.map(n => n.give || n.text).join('\n\n')}`).join('\n\n') } };
+    return { hookSpecificOutput: { hookEventName: hook, additionalContext: [[FROM_YOU, notes.filter(n => !n.plan)], [FROM_PLANNER, notes.filter(n => n.plan && n.plan !== 'board')], [FROM_BOARD, notes.filter(n => n.plan === 'board')]].filter(([, some]) => some.length).map(([from, some]) => `${from}\n\n${some.map(n => n.give || n.text).join('\n\n')}`).join('\n\n') } };
   }
 
-  heard(s, note, midTurn = false) { if (note.status === 'heard') return; note.status = 'heard'; this.request(s, note.text, midTurn, note.pics); s.agents.main.status = 'thinking'; }
+  heard(s, note, midTurn = false) { if (note.status === 'heard') return; note.status = 'heard'; note.request = this.request(s, note.text, midTurn, note.pics); s.agents.main.status = 'thinking'; }
 
   /** The mod says what became of a note. Claude Code refuses them after you press Esc, until you next type something there. */
   confirm(id, { note: noteId, ok, why }) {
@@ -553,6 +598,7 @@ export class Office extends EventEmitter {
   tick() {
     const now = Date.now();
     for (const s of this.hidden.values()) if (now - s.hiddenAt > HIDDEN_FOR) this.forget(s);
+    for (const w of this.waiting.values()) if (w.wait.step === 'open' && !w.wait.late && now - w.wait.since > this.patience) { w.wait.late = true; this.emit('change', w.id); }
     for (const s of this.sessions.values()) {
       for (const a of Object.values(s.agents)) if (a.id !== 'main' && isOver(a) && now - a.endedAt > 10 * MIN) { this.retire(s, a); this.changed(s); }
       for (const n of s.notes || []) if (n.status === 'handed' && now - n.at > 20_000 && isFree(s.agents.main)) { n.status = 'waiting'; const ear = this.ears.get(s.id); if (ear && n.by === 'mod') ear.dropped = true; this.passOn(s); this.changed(s); } // nothing came of it, so try another way
@@ -574,7 +620,7 @@ export class Office extends EventEmitter {
       const lists = await this.chats.read(judged()), everyone = [...this.sessions.values(), ...this.hidden.values()], now = Date.now();
       for (const s of judged()) {
         const ear = this.ears.get(s.id), verdict = this.chats.judge(s, everyone, lists, { listening: !!(ear?.hook || ear?.mod) });
-        if (verdict === 'listed') { s.listedAt = now; if (s.hiddenAt) { this.show(s); this.changed(s); } }
+        if (verdict === 'listed') { s.listedAt = now; if (s.hiddenAt) { this.show(s); this.moveIn(s); this.changed(s); } }
         if (s.hiddenAt) continue;
         const strikes = verdict === 'closed' ? (this.strikes.get(s) || 0) + 1 : 0; this.strikes.set(s, strikes);
         if (strikes > 1 && now - s.seenAt > (s.doubted ? DOUBTED : QUIET)) this.hide(s); // twice running, so a file caught mid-change costs nobody their floor
@@ -625,23 +671,23 @@ export class Office extends EventEmitter {
   }
 
   view(id) {
-    const s = this.sessions.get(id); if (!s) return null;
+    const s = this.sessions.get(id) || this.waiting.get(id); if (!s) return null; const w = this.waiting.has(id) && s.wait, text = w && this.advice(w);
     const now = Date.now(); const all = Object.values(s.agents);
     const names = Object.fromEntries([...all, ...s.past].map(a => [a.id, a]));
     return {
       id: s.id, floor: s.floor, project: s.project, root: s.root, title: s.title, model: s.model, demo: s.demo, ended: s.ended, startedAt: s.startedAt, seenAt: s.seenAt,
-      main: this.viewAgent(s.agents.main, s),
+      main: { ...this.viewAgent(s.agents.main, s), ...(w && { label: 'Waiting for Claude', saying: text }) }, ...(w && { waiting: { project: w.project, step: w.step, text } }), ...(s.took && { took: s.took }),
       agents: all.filter(a => a.id !== 'main').map(a => this.viewAgent(a, s)),
       past: s.past.map(a => ({ id: a.id, name: a.name, role: a.role, dept: a.dept, job: a.job, status: a.status, startedAt: a.startedAt, endedAt: a.endedAt, result: a.result, count: a.count, files: a.files, steps: a.steps.slice(-20).reverse(), prompt: a.prompt, model: a.model })),
       board: this.board(s),
-      letters: this.letters.count(s), talk: this.talk(s),
+      letters: w ? 0 : this.letters.count(s), talk: w ? { when: 'waiting', notes: [] } : this.talk(s),
       shots: (s.shots || []).slice().reverse().map(x => ({ ...x, url: `/shots/${folderName(s.id)}/${x.file}` })),
       messages: s.messages.slice(-40).map(m => m.kind === 'brief' ? { ...m, text: names[m.to]?.job || '', full: names[m.to]?.prompt || '' } : m),
       c4: { source: s.c4.source, problems: s.c4.problems, data: s.c4.data, live: liveBoxes(s.c4.data, all.filter(a => a.touch && now - a.touch.t < 90_000 && !isOver(a)).map(a => ({ id: a.id, file: a.touch.file }))) },
     };
   }
 
-  views() { return [...this.sessions.keys()].map(id => this.view(id)); }
+  views() { return [...this.sessions.keys(), ...this.waiting.keys()].map(id => this.view(id)); }
 
   // ---------------------------------------------------------------- remembering across restarts
 

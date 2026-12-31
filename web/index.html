@@ -16,6 +16,7 @@
   <p id="ctrl">Hold <kbd>Ctrl</kbd> to click in this menu</p>
   <div class="inside">
     <nav id="floors" aria-label="Floors, one per session"></nav>
+    <section id="waiting" aria-label="Waiting for Claude" hidden></section>
     <div id="staff" role="group" aria-label="Who is here"></div>
     <nav id="walls" aria-label="Boards on the walls"></nav>
   </div>
@@ -71,7 +72,7 @@
       <div id="chat-log" role="region" aria-label="Conversation" tabindex="0">
         <div id="chat-empty">
           <h3>What are we planning?</h3>
-          <p>Talk a project through with Claude here. When the plan is ready, tell him to pass it on, and Claude Code gets to work. He can’t see your files from this room.</p>
+          <p>Talk a project through with Claude here. When the plan is ready, tell him to pass it on, and Claude Code gets to work. Or tell him to put it on the drawing board for later. He can read the files in your open projects, but not change them. Passwords and keys stay closed.</p>
           <div id="chat-start"></div>
         </div>
         <div id="chat-messages"></div>
@@ -93,6 +94,21 @@
       </div>
     </form>
     <p id="chat-status" class="unseen" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="drawing" aria-labelledby="drawing-title">
+  <div class="sheet" tabindex="-1">
+    <header>
+      <h2 id="drawing-title">Drawing board</h2>
+      <button id="drawing-master" type="button">Master board</button>
+      <label id="drawing-projects"><span class="unseen">Project</span><select id="drawing-pick"></select></label>
+      <button id="drawing-close" type="button" title="Esc closes it too">Close</button>
+    </header>
+    <nav id="drawing-tabs" aria-label="Boards in this project" hidden></nav>
+    <p id="drawing-note" role="alert" hidden></p>
+    <div id="drawing-main"></div>
+    <p id="drawing-status" class="unseen" role="status"></p>
   </div>
 </dialog>
 

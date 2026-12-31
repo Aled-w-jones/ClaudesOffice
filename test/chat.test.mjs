@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Chat, cleanEnv, findClaude, readAnswer, trouble, visible } from '../server/chat.mjs';
+import { Chat, readAnswer, visible } from '../server/chat.mjs';
+import { cleanEnv, findClaude, trouble } from '../server/claude.mjs';
 import { Office } from '../server/state.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), wait = ms => new Promise(r => setTimeout(r, ms));
@@ -30,6 +31,8 @@ else if (last === 'half') { await say(['Sending it.\\n', '<handover-plan title="
 else if (last === 'cut') await all(['Here goes. <handover-plan title="Cut">step']);
 else if (last === 'long') await all(['Sending. <handover-plan title="Long">' + 'x'.repeat(24000) + '</handover-plan>']);
 else if (last === 'put it through') await all(['Putting it through now.\\n\\n<han', 'dover', '-plan ti', 'tle="Add a <basket>">\\nGoal: a basket.\\n', 'Done: it works.</hand', 'over-plan>', '\\n']);
+else if (last === 'look') { const hits = 'src/a.js:3: basket\\nsrc/b.js:9: a: basket', use = (id, name, input) => out({ type: 'assistant', message: { model: 'claude', content: [{ type: 'tool_use', id, name: 'mcp__office__' + name, input }] } }), back = (id, is_error, content = 'x') => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error, content }] } });
+  await say(['Let me look.']); out({ type: 'assistant', message: { model: 'claude', content: [{ type: 'text', text: 'Let me look.' }] } }); use('a', 'read_file', { project: 'shop', path: './src/a.js' }); back('a', false); use('b', 'read_file', { project: 'shop', path: '.env' }); back('b', true); use('c', 'search', { project: 'shop', text: 'basket' }); back('c', false, [{ type: 'text', text: hits }]); use('d', 'read_file', { project: 'shop', path: 'src/a.js' }); back('d', false); await all(['It is there.']); }
 else await all(['You said: ', text, ' <b>caf\\u00e9</b> <hand made>']);
 `;
 
@@ -54,6 +57,18 @@ test('Consultant: an answer arrives in pieces, and the next message carries on t
   assert.equal(a.args[a.args.indexOf('--tools') + 1], ''); assert.ok(!a.args.join(' ').includes('Hello there'), 'never on the command line'); assert.match(a.args.join(' '), /working on this project: "shop"/);
   assert.equal(fs.realpathSync(a.cwd), fs.realpathSync(path.join(data, 'planning-room'))); assert.deepEqual(fs.readdirSync(a.cwd), []); assert.ok(a.env.includes('CLAUDE_CODE_DISABLE_ATTACHMENTS')); assert.ok(a.env.every(k => /^CLAUDE_(CONFIG_DIR|CODE_DISABLE_ATTACHMENTS)$/i.test(k)));
   assert.equal(chat.list().length, 1); assert.equal(chat.view('nope'), null); done();
+});
+
+test('Consultant: he can read open projects and nothing else, and you see what he opened', async () => {
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'real-')), root = path.join(real, 'shop'); fs.mkdirSync(path.join(root, '.git'), { recursive: true }); const { ask, log, done, send, dir } = setUp({ sessions: [] });
+  try {
+    await ask('Hello', null, null); let [{ args }] = log(); assert.ok(!args.includes('--mcp-config'), 'nothing open, nothing to read'); assert.match(args.join(' '), /can't see any files/);
+    send('SessionStart', { cwd: root }); send('SessionStart', { session_id: 'home', cwd: os.homedir() }); const v = await ask('look'); args = log().at(-1).args;
+    const { office } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers; assert.equal(office.command, process.execPath); assert.match(office.args[0], /look\.mjs$/); assert.deepEqual(JSON.parse(office.env.OFFICE_PROJECTS).map(p => p.name), ['shop'], 'never the home folder');
+    assert.equal(args[args.indexOf('--tools') + 1], ''); assert.ok(args.includes('--strict-mcp-config')); assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__office__list_files,mcp__office__search,mcp__office__read_file,mcp__office__read_board');
+    assert.deepEqual(v.messages[1].looked, [{ how: 'read', project: 'shop', what: 'src/a.js' }, { how: 'searched', project: 'shop', what: 'basket', files: ['src/a.js', 'src/b.js'] }], 'once each, and not what stayed closed'); assert.equal(v.messages[1].text, 'Let me look.\n\nIt is there.');
+    send('SessionEnd', {}); await ask('Bye', v.id); assert.ok(!log().at(-1).args.includes('--mcp-config'), 'closed again once the session has gone'); assert.ok(dir);
+  } finally { done(); fs.rmSync(real, { recursive: true, force: true }); }
 });
 
 test('Consultant: he is told the chat again if the program has forgotten it', async () => {
@@ -147,12 +162,12 @@ test('Consultant: the real server only takes messages from its own page, and clo
   const origin = { origin: `http://localhost:${port}` };
   try {
     for (let i = 0; i < 100 && !await call('GET', '/api/health'); i++) await wait(50);
-    for (const url of ['/api/chat', '/api/chat/stop', '/api/chat/pass']) { assert.equal((await call('POST', url, { text: 'hi' })).status, 403); assert.equal((await call('POST', url, { text: 'hi' }, { origin: 'http://evil.example' })).status, 403); assert.equal((await call('POST', url, { text: 'hi' }, { ...origin, 'content-type': 'text/plain' })).status, 403); assert.equal((await call('POST', url, {}, origin)).status, 409); }
+    for (const url of ['/api/chat', '/api/chat/stop', '/api/chat/pass', '/api/chat/board', '/api/board']) { assert.equal((await call('POST', url, { text: 'hi' })).status, 403); assert.equal((await call('POST', url, { text: 'hi' }, { origin: 'http://evil.example' })).status, 403); assert.equal((await call('POST', url, { text: 'hi' }, { ...origin, 'content-type': 'text/plain' })).status, 403); assert.equal((await call('POST', url, {}, origin)).status, 409); }
     assert.deepEqual((await call('GET', '/api/chat')).data, { chats: [] });
     let feed = ''; const live = http.get({ host: '127.0.0.1', port, path: '/feed', headers: { host: `localhost:${port}` } }, res => res.setEncoding('utf8').on('data', d => { feed += d; }).on('error', () => {})); live.on('error', () => {}); while (!feed) await wait(20);
     const { status, data } = await call('POST', '/api/chat', { id: null, text: 'Hello', floor: null }, origin); assert.equal(status, 200); let v; do { await wait(30); v = (await call('GET', `/api/chat/${data.id}`)).data; } while (v.busy);
     assert.match(v.messages[1].text, /You said: Hello/); assert.match(feed, /event: chat\n/); assert.match(feed, /event: chat-bit\n/); assert.equal((await call('GET', '/api/chat/nope')).status, 404); assert.equal((await call('GET', '/api/chat')).data.chats[0].title, 'Hello');
     await call('POST', '/api/chat', { text: 'hang' }, origin); const log = path.join(dir, 'log.jsonl'); let last; do { await wait(30); last = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)); } while (last.text !== 'hang');
     await call('POST', '/api/stop'); assert.ok(await gone(last.pid), 'the answer is stopped when the office closes'); assert.ok(await gone(child.pid));
-  } finally { child.kill(); await gone(child.pid); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  } finally { child.kill(); await gone(child.pid); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch (err) { if (!['EPERM', 'EBUSY'].includes(err.code)) throw err; } } // Windows can hold on to a folder for a moment
 });

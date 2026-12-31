@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { APP, DATA, PORT, ROOT, VERSION } from './boot.mjs';
+import { Board } from './board.mjs';
 import { Chat } from './chat.mjs';
 import { playDemo } from './demo.mjs';
 import { OpenChats } from './open.mjs';
@@ -17,7 +18,8 @@ const MAX_BODY = 32 * 1024 * 1024;
 
 const SHOTS = path.join(DATA, 'shots');
 const office = new Office({ saveFile: path.join(DATA, 'state.json'), shotsDir: SHOTS, chats: new OpenChats() });
-const chat = new Chat({ office, dir: DATA });
+const board = new Board({ office, dir: DATA });
+const chat = new Chat({ office, dir: DATA, board });
 const maps = new Maps({ dir: DATA, log: err => log(err) });
 const scenery = new Scenery({ dir: DATA, log: err => log(err) });
 const viewers = new Set();
@@ -38,13 +40,14 @@ office.on('change', id => {
 office.on('gone', id => { for (const res of viewers) send(res, 'gone', id); });
 office.on('usage', u => { for (const res of viewers) send(res, 'usage', u); });
 chat.on('chat', c => { lastEvent = Date.now(); for (const res of viewers) send(res, 'chat', c); });
+board.on('board', b => { lastEvent = Date.now(); for (const res of viewers) send(res, 'board', b); });
 chat.on('bit', b => { for (const res of viewers) send(res, 'chat-bit', b); });
 maps.on('map', m => { lastEvent = Date.now(); for (const res of viewers) send(res, 'map', m); });
 
 setInterval(() => { office.tick(); office.look().catch(log); }, 4000).unref();
 setInterval(() => {
   for (const res of viewers) res.write(': still here\n\n');
-  if (!viewers.size && !chat.busy && !maps.busy && Date.now() - lastEvent > 12 * 3600_000) process.exit(0); // nobody is working or watching
+  if (!viewers.size && !chat.busy && !board.busy && !maps.busy && Date.now() - lastEvent > 12 * 3600_000) process.exit(0); // nobody is working or watching
 }, 20_000).unref();
 
 // ---- only this computer may talk to the office, and the only web page that may is the office's own
@@ -90,11 +93,13 @@ async function answer(req, res) {
     const { floor, text, pictures } = JSON.parse(await body(req)), note = office.tell(floor, text, [].concat(pictures || [])); json(note ? 200 : 409, note || {}); return;
   }
   // The Consultant's room. A plan from here reaches a session too, so the same goes for it.
-  const ask = req.method === 'POST' && { '/api/chat': 'say', '/api/chat/stop': 'stop', '/api/chat/pass': 'pass' }[url.pathname];
+  const ask = req.method === 'POST' && { '/api/chat': 'say', '/api/chat/stop': 'stop', '/api/chat/pass': 'pass', '/api/chat/board': 'putUp' }[url.pathname];
   if (ask) {
     if (!fromPage(req)) { json(403, {}); return; }
     const asked = JSON.parse(await body(req)) || {}, said = ask === 'stop' ? chat.stop(asked.id) : chat[ask](asked); json(said.why ? 409 : 200, said); return;
   }
+  // The drawing board. A task from here reaches a session as well.
+  if (req.method === 'POST' && url.pathname === '/api/board') { if (!fromPage(req)) { json(403, {}); return; } const said = await board.act(JSON.parse(await body(req)) || {}); json(said.why ? 409 : 200, said); return; }
   // Community maps. The office fetches these from GameBanana for you, so no other site may have it do so.
   if (/^\/api\/maps(\/|$)/.test(url.pathname)) {
     if (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])) { json(403, {}); return; }
@@ -133,6 +138,9 @@ async function answer(req, res) {
   if (url.pathname === '/api/chat') { json(200, { chats: chat.list() }); return; }
   const talk = /^\/api\/chat\/([\w-]+)$/.exec(url.pathname);
   if (talk) { const c = chat.view(talk[1]); json(c ? 200 : 404, c || {}); return; }
+  if (url.pathname === '/api/board') { json(200, { boards: board.list().map(({ root, file, ...b }) => b) }); return; }
+  const plans = /^\/api\/board\/(\w+)$/.exec(url.pathname);
+  if (plans) { const b = board.view(plans[1]); json(b ? 200 : 404, b || {}); return; }
   if (url.pathname === '/feed') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     viewers.add(res); req.on('close', () => viewers.delete(res));
@@ -154,7 +162,7 @@ async function answer(req, res) {
 }
 
 const log = err => { try { fs.mkdirSync(DATA, { recursive: true }); fs.appendFileSync(path.join(DATA, 'error.log'), `${new Date().toISOString()} ${err?.stack || err}\n`); } catch { /* nowhere to write */ } };
-process.on('uncaughtException', log).on('unhandledRejection', log).on('exit', () => { chat.close(); maps.close(); });
+process.on('uncaughtException', log).on('unhandledRejection', log).on('exit', () => { chat.close(); board.close(); maps.close(); });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0)); // so that 'exit' is heard, and no answer is left running
 
 const listener = (req, res) => answer(req, res).catch(err => { log(err); if (!res.headersSent) res.writeHead(400); res.end(); });

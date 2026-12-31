@@ -213,6 +213,21 @@ function board(c, W, H, title, note = '') {
 
 const COLS = [['todo', 'To do', 'soft'], ['doing', 'Doing', 'blue'], ['you', 'Needs you', 'red'], ['done', 'Done', 'green']];
 
+/** The master board on the Consultant's wall: each idea, and the project it has become. Click it to use it. */
+export function drawIdeas(c, W, H, b) {
+  const ideas = (b?.ideas || []).filter(i => !i.tidy && i.state !== 'moved').reverse(), all = [...ideas.filter(i => !i.started), ...ideas.filter(i => i.started)], look = ideas.filter(i => ['check', 'unsorted'].includes(i.state)).length;
+  board(c, W, H, 'Master board', all.length ? 'Ideas, and the projects they have become' : 'Nothing here yet. Click to add an idea, or ask the Consultant to put one up.');
+  const pad = 40, across = 4, cw = (W - pad * 2) / across, top = 138, nh = 192, rows = Math.floor((H - top - 60) / (nh + 16)), most = across * rows, more = all.length > most;
+  all.slice(0, more ? most - 1 : most).forEach((i, n) => {
+    const x = pad + (n % across) * cw + 8, y = top + Math.floor(n / across) * (nh + 16), w = cw - 16, own = b.tasks.filter(t => t.idea === i.id).length, wants = ['check', 'unsorted'].includes(i.state);
+    c.fillStyle = i.started && !dark() ? on().lid : on().note; c.fillRect(x, y, w, nh); if (dark()) { c.strokeStyle = on().line; c.lineWidth = 2; c.strokeRect(x, y, w, nh); } c.fillStyle = i.started ? on().green : wants ? on().red : AMBER; c.fillRect(x, y, 8, nh);
+    set(c, 31, FONT.text, on().ink, 700); block(c, i.title, x + 24, y + 8, w - 40, 3, 36);
+    set(c, 31, FONT.hand, i.started ? on().green : wants ? on().red : on().soft); c.fillText(fit(c, i.started ? `Project: ${i.started.name}` : wants ? 'Have a look at this one' : ['waiting', 'sorting'].includes(i.state) ? 'Claude is sorting it' : own ? `${own} ${own === 1 ? 'task' : 'tasks'}` : 'An idea', w - 40), x + 24, y + nh - 20);
+  });
+  if (more) { set(c, 40, FONT.hand, on().soft); c.fillText(`and ${all.length - most + 1} more`, pad + (across - 1) * cw + 32, top + (rows - 1) * (nh + 16) + 108); }
+  if (look) { set(c, 32, FONT.hand, on().red); c.fillText(`${look} ${look === 1 ? 'idea is' : 'ideas are'} waiting for you to look at`, pad + 12, H - 24); }
+}
+
 export function drawKanban(c, W, H, f) {
   const people = everyone(f); const total = Object.values(f.board).reduce((n, l) => n + l.length, 0);
   board(c, W, H, 'Kanban', total ? '' : 'Cards appear here as soon as you ask for something.');
@@ -408,7 +423,7 @@ export function drawSign(c, W, H, f) {
   c.clearRect(0, 0, W, H); c.textAlign = 'center';
   const busy = f.agents.filter(a => !['done', 'failed', 'idle'].includes(a.status)).length;
   set(c, 170, FONT.hand, '#fdf6df'); c.textAlign = 'center'; c.fillText(fit(c, f.project, W - 40), W / 2, 190);
-  set(c, 62, FONT.text, is('gaming') ? '#8fc285' : '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
+  set(c, 62, FONT.text, is('gaming') ? '#8fc285' : '#a9cbc9'); c.textAlign = 'center'; c.fillText(f.waiting ? 'Waiting for Claude' : f.ended ? 'This session has closed' : busy ? `Claude and ${busy} agent${busy === 1 ? '' : 's'} at work` : f.main.status === 'idle' ? 'Waiting for your next request' : 'Claude is working alone', W / 2, 290);
 }
 
 /** Weathered wood, the same each time for the same `seed`. */

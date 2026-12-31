@@ -4,6 +4,7 @@ import { Sports } from './sports/sports.js';
 import { lens as shape } from './breakroom.js';
 import { Letter, Person, STAGE_TOP } from './crew.js';
 import { chalkDust, drawC4, drawPlate, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
+import { DrawingBoard, MASTER, ask } from './board.js';
 import { Chat } from './chat.js';
 import { wanted } from './doorway.js';
 import { Loading } from './loading.js';
@@ -77,6 +78,10 @@ const go = {
   view: id => scenery.choose(id), scenery: kind => scenery.next(kind),
   room: id => { const r = world.rooms[id]; if (r) { walk.visit(r); aboveLabel(); } },
   chat: () => chat.open(),
+  /** Opens the project of a waiting floor in VS Code, starts Claude there, or hides the floor. */
+  waiting: what => ask('', what),
+  /** Opens the drawing board: the one you name, or else the one you last used in the project of the floor you're on. */
+  drawing: (id, idea) => drawing.open(id, idea),
   /** Sits you down at the arcade machine or the big screen, from wherever you are. */
   arcade: () => sit(arcade, 'arcade'), tv: () => sit(tv, 'tv'), busy: () => arcade.on || tv.on,
   maps: kind => { stand(); play.leave(false); loading.leave(false); loading.enter(kind, doorOf(kind).back); },
@@ -92,7 +97,7 @@ const sports = new Sports(walk, camera, () => look()); sports.move(world.games.g
 const panel = new Panel(go), at = new THREE.Vector3();
 /** Whether Claude's speech bubble is on screen and close enough to read. */
 const bubbleInView = () => { const w = people.get('main')?.words; if (!w?.visible || !w.parent.visible) return false; w.getWorldPosition(at); if (at.distanceTo(camera.position) > 11) return false; at.project(camera); return at.z < 1 && Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.9; };
-const talk = new Talk(go, bubbleInView), maps = new Maps(go), chat = new Chat(go, () => ({ current, floors: list() })), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'chat' ? chat.open() : hit.type === 'arcade' ? go.arcade() : hit.type === 'tv' ? go.tv() : hit.type === 'game' ? (sports.start(hit.id), walk.catch()) : hit.type === 'coffee' ? world.coffee.press() : hit.type === 'door' ? go.room(beyond(walk.pos) ? 'office' : 'corridor') : (hit.type === 'theme' && world.press(), panel.show(hit)));
+const talk = new Talk(go, bubbleInView), maps = new Maps(go), chat = new Chat(go, () => ({ current, floors: list() })), drawing = new DrawingBoard(go, () => ({ current, floors: list() })), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'drawing' ? drawing.open(MASTER) : hit.type === 'chat' ? chat.open() : hit.type === 'arcade' ? go.arcade() : hit.type === 'tv' ? go.tv() : hit.type === 'game' ? (sports.start(hit.id), walk.catch()) : hit.type === 'coffee' ? world.coffee.press() : hit.type === 'door' ? go.room(beyond(walk.pos) ? 'office' : 'corridor') : (hit.type === 'theme' && world.press(), panel.show(hit)));
 const play = new Play({ walk, camera, renderer, go }), loading = new Loading({ walk, camera, renderer, maps, calm, play: go.playMap }), doorOf = kind => world.doors.find(d => d.id === kind) || world.doors[0];
 
 // ---- the arcade machine and the big screen in the break room. If either won't load, the office opens without it
@@ -103,7 +108,7 @@ let sent = false; function sendForThem() { if (sent) return; sent = true; import
 /** Are you through the double doors? */
 const beyond = p => p.z > ROOM.d / 2 && p.y < ROOM.h;
 function stand() { sports.stop(); arcade.leave(false); tv.leave(false); }
-function sit(seat, id) { if (seat.on || seat === asleep) return; stand(); play.leave(false); loading.leave(false); chat.close(); document.querySelector('#reader').close(); if (walk.far || walk.trip || !world.inBreak(walk.pos)) { const s = world[id].stand; walk.far = false; walk.trip = null; walk.pos.set(s.x, s.y, s.z); walk.yaw = s.yaw; walk.pitch = 0; } rested = id; seat.enter(); }
+function sit(seat, id) { if (seat.on || seat === asleep) return; stand(); play.leave(false); loading.leave(false); chat.close(); drawing.close(); document.querySelector('#reader').close(); if (walk.far || walk.trip || !world.inBreak(walk.pos)) { const s = world[id].stand; walk.far = false; walk.trip = null; walk.pos.set(s.x, s.y, s.z); walk.yaw = s.yaw; walk.pitch = 0; } rested = id; seat.enter(); }
 /** Walking up to one starts it. It won't start again until you have stepped away. */
 function sitDown() {
   if (walk.game || walk.far || walk.trip) return; const { x, z } = walk.pos, id = ['arcade', 'tv'].find(k => { const b = world[k].box; return x > b[0] && x < b[1] && z > b[2] && z < b[3]; }) || '';
@@ -188,9 +193,9 @@ function paintOneBoard(now) {
 
 // ---- the feed
 const list = () => [...floors.values()].sort((a, b) => a.floor - b.floor);
-const best = () => [...floors.values()].sort((a, b) => a.ended - b.ended || a.demo - b.demo || b.seenAt - a.seenAt)[0];
+const best = () => [...floors.values()].sort((a, b) => a.ended - b.ended || !!a.waiting - !!b.waiting || a.demo - b.demo || b.seenAt - a.seenAt)[0];
 function arrived(f) {
-  const fresh = !floors.has(f.id); floors.set(f.id, f);
+  const fresh = !floors.has(f.id), mine = f.took && current?.id === f.took; if (f.took) floors.delete(f.took); floors.set(f.id, f); if (mine) { enter(f.id); return; } // Claude has moved in to a floor that was waiting for him
   if (current?.id === f.id) { current = f; sync(); } else if (!current || (fresh && !picked && !talk.isOpen && (current.ended || current.demo || current.main.status === 'idle'))) { enter(f.id); return; }
   panel.floors(list(), current);
 }
@@ -201,13 +206,14 @@ paintUsage(); setInterval(paintUsage, 20_000);
 
 let version = ''; // when the office is updated, this page follows
 const feed = new EventSource('/feed');
-feed.addEventListener('hello', e => { panel.status(''); const d = JSON.parse(e.data), keep = current?.id; if (version && version !== d.version) { location.reload(); return; } version = d.version; usage = d.usage || {}; paintUsage(); floors.clear(); for (const f of d.floors) floors.set(f.id, f); if (keep && floors.has(keep)) { current = floors.get(keep); sync(false); panel.floors(list(), current); } else { current = null; for (const p of people.values()) p.dispose(); people.clear(); const b = best(); if (b) enter(b.id); else panel.floors([], null); } });
+feed.addEventListener('hello', e => { panel.status(''); drawing.again(); const d = JSON.parse(e.data), keep = current?.id; if (version && version !== d.version) { location.reload(); return; } version = d.version; usage = d.usage || {}; paintUsage(); floors.clear(); for (const f of d.floors) floors.set(f.id, f); if (keep && floors.has(keep)) { current = floors.get(keep); sync(false); panel.floors(list(), current); } else { current = null; for (const p of people.values()) p.dispose(); people.clear(); const b = best(); if (b) enter(b.id); else panel.floors([], null); } });
 feed.addEventListener('floor', e => arrived(JSON.parse(e.data)));
 feed.addEventListener('usage', e => { usage = JSON.parse(e.data); paintUsage(); });
+feed.addEventListener('board', e => drawing.hear(JSON.parse(e.data)));
 feed.addEventListener('chat', e => chat.hear(JSON.parse(e.data)));
 feed.addEventListener('chat-bit', e => chat.bit(JSON.parse(e.data)));
 feed.addEventListener('map', e => maps.hear(JSON.parse(e.data)));
-feed.addEventListener('gone', e => { const id = JSON.parse(e.data); floors.delete(id); if (current?.id === id) { picked = false; const b = best(); if (b) enter(b.id); else { current = null; for (const p of people.values()) p.dispose(); people.clear(); } } panel.floors(list(), current); });
+feed.addEventListener('gone', e => { const id = JSON.parse(e.data); floors.delete(id); if (current?.id === id) { picked = false; const b = best(); if (b) enter(b.id); else { current = null; for (const p of people.values()) p.dispose(); people.clear(); panel.waits(null); } } panel.floors(list(), current); });
 feed.onerror = () => panel.status('The office has closed. It reopens with your next Claude session, or run: node office.mjs');
 
 setInterval(() => { if (floors.size) panel.floors(list(), current); if (panel.open) panel.fill(current); }, 15_000);
@@ -220,13 +226,13 @@ let last = performance.now();
 renderer?.setAnimationLoop(now => {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; scenery.frame(dt, calm.matches);
   walk.frame(dt); if (play.on) { play.render(); return; } if (loading.on) { loading.render(); return; } // the office waits while you're in the white room or one of the maps
-  const door = !walk.far && !walk.trip && world.doors.find(d => walk.pos.x > d.box[0] && walk.pos.x < d.box[1] && walk.pos.z > d.box[2] && walk.pos.z < d.box[3]); if (door) { chat.close(); loading.enter(door.id, door.back); return; } // each has its own white room, with its own maps
+  const door = !walk.far && !walk.trip && world.doors.find(d => walk.pos.x > d.box[0] && walk.pos.x < d.box[1] && walk.pos.z > d.box[2] && walk.pos.z < d.box[3]); if (door) { chat.close(); drawing.close(); loading.enter(door.id, door.back); return; } // each has its own white room, with its own maps
   sitDown(); world.doorway.frame(dt, wanted(walk), calm.matches); const out = beyond(camera.position), { ajar } = world.doorway, seated = go.busy(), away = world.inBreak(camera.position), apart = out && !ajar; panel.beyond(out); if (seated) document.body.dataset.seat = arcade.on ? 'arcade' : 'tv'; else delete document.body.dataset.seat;
   for (const seat of [arcade, tv]) if (!seat.on) seat.idle(dt, away);
-  world.planner.show(out || ajar); if (out || ajar) { sendForThem(); world.planner.frame(dt, camera, chat, calm.matches); } if (!seated) aim(now); if (!calm.matches) world.flicker(now / 1000); world.overhead.visible = camera.position.y < 6.5;
+  world.planner.show(out || ajar); if (out || ajar) { sendForThem(); world.planner.frame(dt, camera, chat, calm.matches); drawing.hang(world.planner.board); } if (!seated) aim(now); if (!calm.matches) world.flicker(now / 1000); world.overhead.visible = camera.position.y < 6.5;
   const aside = walk.viewing === 'shots'; for (const o of world.throne) o.visible = !aside; // the screenshots hang behind Claude, so he steps aside while you look
   if (current) {
-    const boss = people.get('main'); if (boss) boss.root.visible = boss.board.visible = !aside;
+    const boss = people.get('main'); if (boss) boss.root.visible = boss.board.visible = !aside && !current.waiting; // his chair is empty until he connects
     let budget = away || apart ? 0 : 1; // one paper or one board per frame, so a busy swarm never makes walking stutter
     for (const [id, p] of people) {
       if (p.frame(dt, camera, walk.far)) { p.dispose(); people.delete(id); continue; }
@@ -241,4 +247,4 @@ renderer?.setAnimationLoop(now => {
   const unseen = away || apart ? [...world.main, ...[...people.values()].flatMap(p => [p.root, p.board, p.pole]), ...letters.map(l => l.o)].filter(o => o?.visible) : []; for (const o of unseen) o.visible = false; // the main room and its shadows wait while you can't see them
   renderer.render(scene, camera); for (const o of unseen) o.visible = true;
 });
-window.office = { sports, walk, play, loading, chat, maps, get arcade() { return arcade; }, get tv() { return tv; }, get world() { return world; }, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };
+window.office = { sports, walk, play, loading, chat, drawing, maps, get arcade() { return arcade; }, get tv() { return tv; }, get world() { return world; }, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };
