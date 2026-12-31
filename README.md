@@ -105,6 +105,25 @@ To move or delete the folder, first run `claude plugin uninstall office-link@cla
 
 While you hold Ctrl, W closes the browser tab, as it always does. The page asks first, so you won't lose your place by accident.
 
+## The corridor
+
+The doorway beside the lift leads to four more rooms. The card in the corner can take you straight to them too.
+
+- **Consultant:** an ordinary chat with Claude about your projects. He has no tools and can't see your files. Pick a session under "Plans go to", and when you tell him to put the plan through, he writes it up and passes it to Claude Code there. It uses your own Claude sign-in and counts towards your limits.
+- **Break room:** an arcade machine and a big screen, for while Claude works. Walk up to either and you zoom in.
+- **Bunnyhop:** bunnyhop maps. Run with W, then hold Space to keep hopping, and swing the mouse with A or D to gain speed.
+- **Surf:** surf maps. Hold the key that points at the ramp, and look along it.
+
+The arcade machine has Snake, Invaders, Pull the Plug, Blocks, Solitaire and Pinball. Games save themselves in your browser, so you can press B to walk away and carry on later. The big screen shows Stremio, if you have it running on this computer. If your browser asks about apps on this device, choose Allow, or Stremio can't play. It turns itself off a few seconds after you leave the room.
+
+The Bunnyhop and Surf doors each open into an endless white room with rows of portals, one for each map you have. Walk through a portal to play its map, and press B to come back. The first is a built-in map to learn on. For more, click the big screen to search real Counter-Strike 1.6 maps from GameBanana and install them. Each one you install gets its own portal. In downloaded maps, Shift or C crouches, E presses buttons, F saves your spot and G returns to it. Some maps use textures that come with the game itself. If you own it on Steam and have it installed, the office reads them from there. Otherwise plain squares stand in.
+
+In every map, R starts again and B brings you back.
+
+## The view
+
+The windows look out on real places: city, beach, forest, mountains, desert, snow, lake or night. Press the tablet beside the lift, or the one between the windows, to choose. Press the kind you already have for the next view. They are 360° photographs from [Poly Haven](https://polyhaven.com), a free collection, and each is between 2 and 60 MB. The office fetches one the first time you pick it, then keeps it on this computer.
+
 ## Themes
 
 Press the button to the left of the door to open the theme menu, then pick how the office looks. Your browser remembers which one you chose.

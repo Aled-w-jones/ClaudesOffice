@@ -90,7 +90,7 @@ export class Person {
 
   update(data) {
     const before = this.data; this.data = data; const home = deskAt(data.desk, this.main); const key = `${home.x},${home.z}`;
-    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.fab ? (this.main ? (face ? mask() : null) : goggles()) : is('gaming') ? headset(this.main) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
+    if (this.color !== colorOf(data)) { this.color = colorOf(data); this.skin.color.set(this.color); this.skin.emissive.set(this.color).multiplyScalar(this.main ? 0.2 : 0.1); if (this.hat) this.body.remove(this.hat); const face = this.body.children.includes(this.face); this.hat = this.dungeon ? (this.main ? lord(face) : sack()) : this.fab ? (this.main ? (face ? mask() : null) : goggles()) : is('gaming') ? headset(this.main) : this.main ? (face ? crown() : null) : outfit(data.dept, this.color); if (this.hat) { this.hat.traverse(o => { o.castShadow = this.dungeon ? !!o.userData.cast : !o.material?.isMeshBasicMaterial; }); this.body.add(this.hat); } }
     const over = this.away && !this.main && !data.limit && (data.status === 'done' || data.status === 'failed'), moved = key !== this.home?.key, was = this.cell; let go = false;
     if (moved) {
       this.home = { ...home, key, seat: new THREE.Vector3(home.x, home.y + (this.main ? THRONE + (this.dungeon ? 0.45 : this.fab ? 0.55 : 0) : SIT), home.z + (this.main ? -1.9 : -0.95)) };
@@ -122,7 +122,11 @@ export class Person {
     this.seated = false; const s = this.home.seat; this.board.visible = false; if (this.pole) this.pole.visible = false; this.path = [new THREE.Vector3(s.x, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, s.z - 1.2), new THREE.Vector3(Math.sign(s.x) * 2.05, 0, DOOR.z), DOOR.clone()];
     this.suit?.take(null); if (this.cell) { const [out] = this.wayOut(this.cell); this.path = [out, new THREE.Vector3(0, 0, out.z), DOOR.clone()]; letOut(this); this.cell = null; } }
 
-  paint(floor) { this.stale = false; this.painted = performance.now(); this.paper.paint((c, W, H) => { this.spots = drawPaper(c, W, H, this.data, floor); }); }
+  /** Redraws the paper, unless nothing on it has changed. Every bit of news about anybody comes through here, and big papers are slow to redraw. Says whether it did. */
+  paint(floor) {
+    const now = performance.now(), key = JSON.stringify([this.data, this.main && floor?.letters]), old = now - this.painted > 10_000 && this.data.now; this.stale = false; if (key === this.paperKey && !old) return false; // an old one says how long ago
+    this.paperKey = key; this.painted = now; this.paper.paint((c, W, H) => { this.spots = drawPaper(c, W, H, this.data, floor); }); return true;
+  }
   nod() { this.pop = 1; }
 
   /** Keeps Claude's speech bubble up to date. */
