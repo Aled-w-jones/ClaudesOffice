@@ -1,5 +1,6 @@
 // Looking, walking, jumping, flying to a desk, and the view from above.
 import * as THREE from './vendor/three.min.js';
+import { GAMES } from './room.js';
 import { ROOM, STAGE } from './world.js';
 
 const EYE = 2.05, ABOVE = { y: 27, z: 24, pitch: -0.9 };
@@ -11,7 +12,7 @@ const angle = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = THREE.MathUtils
 export class Walk {
   /** onPick(x, y, hover) hears where you clicked or pointed, and says whether that opened something. onLook() hears when the mouse is caught or let go. */
   constructor(camera, dom, blocks, { onPick, onLook }) {
-    Object.assign(this, { camera, dom, blocks, onPick, onLook, far: false, keys: new Set(), trip: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
+    Object.assign(this, { camera, dom, blocks, onPick, onLook, far: false, keys: new Set(), trip: null, sport: null, yaw: 0, pitch: -0.02, pos: new THREE.Vector3(0, EYE, 12.6), vel: new THREE.Vector3(), saved: null });
     Object.assign(this, { feet: 0, vy: 0, grounded: true, floating: false, hops: 0, peak: 0, landed: 0 }); // jumping
     Object.assign(this, { want: 'requestPointerLock' in dom && !matchMedia('(pointer: coarse)').matches, held: false, fails: 0, worked: false }); // mouse-look: wanted, and let go for as long as Ctrl is down
     camera.rotation.order = 'YXZ'; this.mouse(); this.keyboard();
@@ -34,7 +35,7 @@ export class Walk {
   mouse() {
     const { dom } = this; let down = null, pressed = false;
     dom.addEventListener('contextmenu', e => e.preventDefault());
-    dom.addEventListener('pointerdown', e => { if (e.button) return; pressed = true; dom.focus({ preventScroll: true }); if (this.caught) return; down = { x: e.clientX, y: e.clientY, moved: false }; dom.setPointerCapture(e.pointerId); });
+    dom.addEventListener('pointerdown', e => { if (e.button) return; pressed = true; dom.focus({ preventScroll: true }); if (this.caught) { this.sport?.press(); return; } down = { x: e.clientX, y: e.clientY, moved: false }; dom.setPointerCapture(e.pointerId); });
     dom.addEventListener('pointermove', e => {
       if (!this.caught && !down) { this.onPick(e.clientX, e.clientY, true); return; }
       if (this.caught ? this.trip : !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
@@ -44,11 +45,12 @@ export class Walk {
     });
     dom.addEventListener('pointerup', e => {
       if (e.button || !pressed) return; pressed = false; const d = down; down = null;
-      if (this.caught) this.onPick(innerWidth / 2, innerHeight / 2, false);
+      if (this.sport) { if (this.caught) this.sport.release(); else if (d && !d.moved && !this.held) this.catch(); } // the click belongs to the game
+      else if (this.caught) this.onPick(innerWidth / 2, innerHeight / 2, false);
       else if (d && !d.moved && !this.onPick(e.clientX, e.clientY, false) && !this.held) this.catch();
     });
-    dom.addEventListener('pointercancel', () => { down = null; pressed = false; });
-    dom.addEventListener('wheel', e => { e.preventDefault(); this.trip = null; const n = Math.sign(e.deltaY); if (this.far) this.pos.y = clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
+    dom.addEventListener('pointercancel', () => { this.sport?.cancel(); down = null; pressed = false; });
+    dom.addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (this.sport) { this.sport.wheel(n); return; } this.trip = null; if (this.far) this.pos.y = clamp(this.pos.y + n * 1.4, 7, 40); else this.step(Math.sin(this.yaw) * n * 0.7, Math.cos(this.yaw) * n * 0.7); }, { passive: false });
   }
 
   keyboard() {
@@ -58,19 +60,21 @@ export class Walk {
     addEventListener('keydown', e => {
       if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       if (e.key === 'Control') { if (!e.repeat && this.caught) { this.held = true; this.keys.clear(); addEventListener('beforeunload', guard); this.free(); } return; }
+      if (this.sport && !e.ctrlKey && !e.metaKey && !e.altKey && this.sport.key(e, true)) return;
       if (e.ctrlKey && MOVES.test(e.code)) { e.preventDefault(); return; } // no save or bookmark windows popping up
       if (e.ctrlKey || e.metaKey || e.altKey || !MOVES.test(e.code)) return;
       if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
       this.keys.add(e.code); if (!e.code.startsWith('Shift')) this.trip = null;
     });
-    addEventListener('keyup', e => { this.keys.delete(e.code); if (e.key === 'Control' && this.held) { letGo(); this.catch(); this.onLook(); } });
-    addEventListener('blur', () => { letGo(); this.keys.clear(); this.onLook(); });
+    addEventListener('keyup', e => { this.keys.delete(e.code); this.sport?.key(e, false); if (e.key === 'Control' && this.held) { letGo(); this.catch(); this.onLook(); } });
+    addEventListener('blur', () => { letGo(); this.keys.clear(); this.sport?.cancel(); this.onLook(); });
   }
 
   // ---------------------------------------------------------------- getting about
 
   /** Goes somewhere and looks a certain way. */
   visit({ x, y = EYE, z, yaw = 0, pitch = 0, far = false }) {
+    this.sport?.stop(); // going anywhere else ends your game
     this.viewing = null; // main.js notes which board this visit is for
     this.far = far; this.floating = true; this.hops = 0; this.vel.set(0, 0, 0); this.vy = 0; const to = { pos: new THREE.Vector3(x, y, z), yaw: this.yaw + angle(yaw - this.yaw), pitch };
     if (calm.matches) { this.pos.copy(to.pos); this.yaw = to.yaw; this.pitch = to.pitch; this.feet = y - EYE; return; }
@@ -85,7 +89,7 @@ export class Walk {
   /** Moves across the floor, sliding along anything solid. A fifth number on a block is how high its top is, so you can get over it or stand on it. */
   step(dx, dz) {
     const r = 0.32, X = ROOM.w / 2 - 0.6, Z = ROOM.d / 2 - 0.8, wall = (x, z) => !this.far && this.blocks.some(b => x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r && !(b[4] <= this.feet + STEP_UP));
-    const inside = wall(this.pos.x, this.pos.z), nx = clamp(this.pos.x + dx, -X, X), nz = clamp(this.pos.z + dz, -Z, this.far ? Z + 14 : Z);
+    const inside = wall(this.pos.x, this.pos.z), nx = clamp(this.pos.x + dx, -X, GAMES.x1 - 0.6), nz = clamp(this.pos.z + dz, -Z, this.far ? Z + 14 : Z);
     if (nx !== this.pos.x + dx || (!inside && wall(nx, this.pos.z))) this.vel.x = 0; if (inside || !wall(nx, this.pos.z)) this.pos.x = nx;
     if (nz !== this.pos.z + dz || (!inside && wall(this.pos.x, nz))) this.vel.z = 0; if (inside || !wall(this.pos.x, nz)) this.pos.z = nz;
   }
@@ -117,8 +121,9 @@ export class Walk {
     if (this.trip) {
       const p = this.trip; p.t = Math.min(1, p.t + dt / p.time); const k = p.t * p.t * (3 - 2 * p.t); this.pos.lerpVectors(p.from.pos, p.to.pos, k); this.yaw = p.from.yaw + (p.to.yaw - p.from.yaw) * k; this.pitch = p.from.pitch + (p.to.pitch - p.from.pitch) * k; this.feet = this.pos.y - EYE; if (p.t === 1) this.trip = null;
     } else {
-      this.yaw += t * 1.9 * dt;
-      if (this.far) { // drifting above the floor
+      this.yaw += t * (this.sport ? 0.45 : 1.9) * dt;
+      if (this.sport) { const up = (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') ? 1 : 0); this.pitch = clamp(this.pitch + up * 0.45 * dt, -1.45, 1.2); this.sport.pose(this, dt); } // standing on your mark, so the arrows aim
+      else if (this.far) { // drifting above the floor
         const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), n = Math.hypot(f, s) || 1, speed = (run ? RUN : WALK) * 1.8, k = 1 - Math.exp(-11 * dt); this.vel.x += ((-sin * f + cos * s) / n * speed - this.vel.x) * k; this.vel.z += ((-cos * f - sin * s) / n * speed - this.vel.z) * k; this.step(this.vel.x * dt, this.vel.z * dt);
       } else this.stride(dt, f, s, run);
     }

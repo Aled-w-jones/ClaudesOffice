@@ -1,5 +1,6 @@
 // Run with: npm test. Feeds the office the same events Claude Code sends and checks what you'd see.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { checkC4, isProject, liveBoxes, loadC4, mapText, sketchC4 } from '../ser
 import { picture } from '../server/demo.mjs';
 import { clean, department, describe, doing, nextTime, outOfTokens, plain, shortPath, yourWords } from '../server/describe.mjs';
 import { Letters } from '../server/letters.mjs';
+import { HERE, OpenChats, isRunning } from '../server/open.mjs';
 import { findImages, imageType } from '../server/shots.mjs';
 import { Office, modelName } from '../server/state.mjs';
 import { along, layOut } from '../web/layout.js';
@@ -239,4 +241,81 @@ test('the speech bubble: a long step does not let a second message overtake the 
   assert.equal(send('PostToolUse', { tool_name: 'Bash', tool_use_id: 'x1', tool_input: { command: 'sleep 58' } }), null, 'the mod still has the first');
   assert.ok(!JSON.stringify(send('UserPromptSubmit', { prompt: 'First' }) || {}).includes('Second'), 'and has only just passed it on'); office.confirm('s1', { note: got.id, ok: true });
   office.listen('s1', 'mod', n => { got = n; }); assert.equal(got.text, 'Second'); assert.deepEqual(see().talk.notes.map(n => n.status), ['heard', 'handed']);
+});
+
+// ---- which chats are really open
+
+const OURS = `${process.platform}:${os.hostname()}`;
+/** An office with a made-up list of running chats. `look` lets time pass and checks twice, which is what it takes to believe a chat has closed. */
+const block = (t, more = {}) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), folder = path.join(dir, 'sessions'), saveFile = path.join(dir, 'state.json'), up = new Set(), gone = [], file = pid => path.join(folder, `${pid}.json`); fs.mkdirSync(folder); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const open = () => { const o = new Office({ saveFile, chats: new OpenChats({ folder, running: pid => up.has(pid), booted: () => 0, ...more }) }); o.on('gone', id => gone.push(id)); return o; };
+  const b = {
+    office: open(), folder, up, gone, file, reopen() { b.office.saveNow(); b.office = open(); },
+    chat(pid, id, extra = {}) { up.add(pid); fs.writeFileSync(file(pid), JSON.stringify({ pid, sessionId: id, cwd: ROOT, startedAt: Date.now(), kind: 'interactive', entrypoint: 'claude-vscode', pidDomain: OURS, ...extra })); },
+    close(pid) { up.delete(pid); fs.rmSync(file(pid), { force: true }); },
+    send: (id, hook, extra = {}) => b.office.handle({ session_id: id, cwd: `${ROOT}-${id[0]}`, hook_event_name: hook, ...extra }),
+    ask: (id, pid = null, extra = {}) => b.send(id, 'UserPromptSubmit', { prompt: `Work on ${id}`, ...(pid && { claude: { pid, host: HERE } }), ...extra }),
+    async look(ms = 11_000) { t.mock.timers.tick(ms); await b.office.look(); await b.office.look(); b.office.tick(); },
+    floors: () => b.office.views().map(v => `${v.floor}:${v.id}`),
+  };
+  return b;
+};
+
+test('open chats: a floor whose chat has gone leaves the list, and only that one', async t => {
+  const b = block(t); b.chat(10, 'a'); b.chat(20, 'b'); for (const id of ['stale', 'a', 'gone', 'b']) b.ask(id);
+  await b.look(3000); assert.equal(b.floors().length, 4, 'just heard from, so open whatever the list says');
+  t.mock.timers.tick(8000); await b.office.look(); assert.deepEqual(b.floors(), ['2:a', '4:b'], 'not on the list'); assert.deepEqual(b.gone, ['stale', 'gone']);
+  b.close(10); await b.office.look(); assert.equal(b.floors().length, 2, 'one bad look is not enough'); await b.office.look(); assert.deepEqual(b.floors(), ['4:b']);
+  b.up.delete(20); await b.look(); assert.deepEqual(b.floors(), [], 'its file was left behind, but nothing is running');
+});
+
+test('open chats: a floor comes back as it was, under its own number if that is free', async t => {
+  const b = block(t); b.chat(10, 'a'); b.ask('b', 20); b.up.add(20); b.ask('a', 10); b.up.delete(20); await b.look(); assert.deepEqual(b.floors(), ['2:a']);
+  assert.equal(b.office.tell('b', 'Are you there?'), null, 'you are told it did not get through');
+  assert.equal(b.send('b', 'SessionEnd'), null); assert.deepEqual(b.floors(), ['2:a'], 'a late goodbye does not bring it back');
+  b.reopen(); assert.deepEqual(b.floors(), ['2:a'], 'still hidden after a restart'); b.chat(21, 'b'); b.send('b', 'SessionStart', { source: 'resume', claude: { pid: 21, host: HERE } });
+  assert.deepEqual(b.floors().sort(), ['1:b', '2:a']); let v = b.office.view('b'); assert.equal(v.ended, false); assert.equal(v.messages[0].text, 'Work on b'); assert.equal(v.board.done[0].note, 'The session closed first'); assert.equal(v.main.status, 'idle');
+  b.close(21); await b.look(); b.ask('new', 10); assert.ok(b.floors().includes('1:new')); b.chat(22, 'b'); b.ask('b', 22); assert.ok(b.floors().includes('3:b'), 'someone else has the old number now'); assert.equal(b.office.view('b').board.done.length, 1);
+});
+
+test('open chats: closing properly is quick, and hidden floors are forgotten in the end', async t => {
+  const b = block(t); b.chat(10, 'a'); b.ask('a', 10); b.ask('b'); b.send('b', 'SessionEnd'); b.office.tick(); assert.equal(b.floors().length, 2); assert.equal(b.office.view('b').talk.when, 'closed'); t.mock.timers.tick(6000); b.office.tick(); assert.deepEqual(b.floors(), ['1:a']);
+  b.send('nobody', 'SessionEnd'); assert.deepEqual(b.floors(), ['1:a'], 'no new floor just to say goodbye'); assert.ok(b.office.hidden.has('b')); t.mock.timers.tick(25 * 3600_000); await b.office.look(); b.office.tick(); assert.equal(b.office.hidden.size, 0); assert.deepEqual(b.floors(), ['1:a'], 'open all day without a word');
+  b.reopen(); assert.deepEqual(b.floors(), []); await b.office.look(); assert.deepEqual(b.floors(), ['1:a'], 'and still there when the office reopens');
+  b.ask('old'); await b.look(); for (let i = 0; i < 20; i++) { b.send(`x${i}`, 'SessionStart'); b.send(`x${i}`, 'SessionEnd'); } t.mock.timers.tick(6000); b.office.tick(); assert.equal(b.office.hidden.size, 12); assert.ok(b.office.hidden.has('old'), 'chats nobody used are the first to go');
+});
+
+test('open chats: without a list it can trust, it goes by the process, and failing that it waits', async t => {
+  const b = block(t); b.ask('told', 30); b.up.add(30); b.ask('dead', 31); b.ask('silent'); const all = ['1:told', '3:silent'];
+  await b.look(); assert.deepEqual(b.floors(), all, 'an empty list proves nothing');
+  fs.rmSync(b.folder, { recursive: true }); await b.look(); assert.deepEqual(b.floors(), all, 'nor does a missing one'); fs.mkdirSync(b.folder);
+  b.chat(40, 'x', { sessionId: 7 }); await b.look(); assert.deepEqual(b.floors(), all, 'a shape we do not know');
+  b.chat(40, 'x', { pidDomain: undefined }); await b.look(); assert.deepEqual(b.floors(), all);
+  b.chat(41, 'y'); fs.writeFileSync(b.file(40), '{"pid":40,"sess'); await b.look(); assert.deepEqual(b.floors(), all, 'one we cannot read could be anyone');
+  b.up.delete(40); await b.look(); assert.deepEqual(b.floors(), ['1:told'], 'unless nothing is running there'); b.up.delete(30); await b.look(); assert.deepEqual(b.floors(), []);
+  b.ask('silent'); b.up.clear(); await b.look(12.1 * 3600_000); assert.deepEqual(b.floors(), []); assert.ok(!b.office.hidden.has('silent'), 'forgotten after half a day, as ever');
+});
+
+test('open chats: one wrongly hidden comes back at its next step, and is given longer after that', async t => {
+  const b = block(t); b.chat(10, 'a'); b.ask('old'); await b.look(); assert.equal(b.office.sessions.has('old'), false); b.send('old', 'PreToolUse', { tool_name: 'Read', tool_use_id: 'r', tool_input: {} });
+  const v = b.office.view('old'); assert.equal(v.board.doing.length, 1, 'its request was never closed'); assert.equal(v.main.status, 'working'); await b.look(10 * 60_000); assert.ok(b.office.sessions.has('old')); await b.look(21 * 60_000); assert.ok(!b.office.sessions.has('old'));
+  b.ask('waits'); b.office.listen('waits', 'hook', () => {}); await b.look(); assert.ok(b.office.sessions.has('waits'), 'its hook is still waiting for you, so it is open');
+});
+
+test('open chats: scripts, other computers, the demo and one process with several chats', async t => {
+  const b = block(t); b.chat(10, 'a'); b.ask('script', null, { entrypoint: 'sdk-cli' }); b.ask('wsl', null, { claude: { pid: 5, host: 'linux:elsewhere' } }); b.chat(6, 'box', { pidDomain: 'linux:elsewhere' }); b.up.delete(6); b.ask('box'); b.ask('demo', null, { demo: true }); await b.look(); assert.deepEqual(b.floors(), ['1:script', '2:wsl', '3:box', '4:demo'], 'none of these can be judged from here');
+  b.ask('script', 50, { entrypoint: 'sdk-cli' }); b.up.add(50); await b.look(); assert.ok(b.office.sessions.has('script')); b.up.delete(50); await b.look(); assert.ok(!b.office.sessions.has('script'), 'a script is over when its process is');
+  b.chat(60, 'one'); b.ask('one', 60); b.ask('twin', 61, { cwd: `${ROOT}-o` }); b.chat(61, 'twin'); await b.look(); assert.ok(b.office.sessions.has('one') && b.office.sessions.has('twin'), 'two chats in one project');
+  t.mock.timers.tick(1000); b.chat(60, 'two'); b.ask('two', 60); await b.look(); assert.ok(b.office.sessions.has('two') && !b.office.sessions.has('one'), '/clear without a goodbye'); t.mock.timers.tick(1000); b.chat(60, 'one'); b.ask('one', 60); await b.look(); assert.ok(b.office.sessions.has('one') && !b.office.sessions.has('two'), '/resume, back to the first');
+  t.mock.timers.tick(1000); b.ask('three', 60); await b.look(); assert.ok(b.office.sessions.has('three') && b.office.sessions.has('one'), 'if the list is behind the hooks, nobody is hidden');
+  fs.rmSync(b.file(61)); await b.look(); assert.ok(!b.office.sessions.has('twin'), 'taken off the list, so whoever has its number now is someone else');
+});
+
+test('open chats: the process check, the restart check and finding the right list', async () => {
+  assert.equal(isRunning(process.pid), true); const child = spawnSync(process.execPath, ['-e', '']); assert.equal(isRunning(child.pid), false);
+  const kill = process.kill; try { process.kill = () => { throw Object.assign(new Error('no'), { code: 'EPERM' }); }; assert.equal(isRunning(1), true, 'there, but not ours'); } finally { process.kill = kill; }
+  const chats = new OpenChats({ folder: 'here', running: () => true, booted: () => 1e12 }); assert.equal(chats.alive(1, 1e12 - 1e6), false, 'from before the computer restarted'); assert.equal(chats.alive(1, 1e12 + 1), true);
+  assert.equal(chats.folderOf({}), 'here'); assert.equal(chats.folderOf({ transcript: path.join('other', 'projects', 'x', 'a.jsonl') }), path.join('other', 'sessions')); assert.equal(chats.folderOf({ transcript: path.join('odd', 'a.jsonl') }), 'here');
 });

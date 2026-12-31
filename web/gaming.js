@@ -1,7 +1,7 @@
 // The gaming den: matt black, with soft green light along the edges of things. world.js puts these in when that theme is on.
 // Also the headsets everyone wears there. The boards' and papers' dark colours are in draw.js, and the menus' are in style.css.
 import * as THREE from './vendor/three.min.js';
-import { ROOM } from './room.js';
+import { GAMES, ROOM } from './room.js';
 import { SIT, STAGE, sheet } from './world.js';
 
 export const GREEN = '#58a34c', STRIP = '#2b6b26'; // what is written or worn, and the long strips of light, which are dimmer because there are so many
@@ -98,7 +98,8 @@ export function fitDen(scene, { add, copies, blocks, overhead, desks, throne }) 
   const glow = lit(STRIP), slow = lit(STRIP), dim = lit('#1a3f19'), shell = mat('#232b26'), black = mat('#171c19', { roughness: 0.75 }), soft = mat('#29322c', { roughness: 0.9 }), box = (w, h, d, r = 0.04) => new THREE.RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
 
   // strips along the foot and the top of every wall
-  for (const [w, x, z, ry] of [[ROOM.w, 0, -Z + 0.06, 0], [ROOM.w, 0, Z - 0.06, Math.PI], [ROOM.d, -X + 0.06, 0, Math.PI / 2], [ROOM.d, X - 0.06, 0, -Math.PI / 2]]) for (const y of [0.345, ROOM.h - 0.05]) add(new THREE.PlaneGeometry(w, 0.035), y < 1 ? glow : dim, x, y, z, { ry, cast: false, receive: false });
+  for (const [w, x, z, ry] of [[ROOM.w, 0, -Z + 0.06, 0], [ROOM.w, 0, Z - 0.06, Math.PI], [ROOM.d, -X + 0.06, 0, Math.PI / 2], [ROOM.d, X - 0.06, 0, -Math.PI / 2]]) for (const y of [0.345, ROOM.h - 0.05]) if (y > 1 || x < X - 1) add(new THREE.PlaneGeometry(w, 0.035), y < 1 ? glow : dim, x, y, z, { ry, cast: false, receive: false });
+  for (const [a, b] of [[-Z, GAMES.door[0]], [GAMES.door[1], Z]]) add(new THREE.PlaneGeometry(b - a, 0.035), glow, X - 0.06, 0.345, (a + b) / 2, { ry: -Math.PI / 2, cast: false, receive: false }); // the foot of the fourth wall stops for the way through
 
   // each desk: a strip under the front edge and its light on the floor, a PC with three fans, and a gaming chair
   copies(scene, new THREE.BoxGeometry(2.36, 0.022, 0.022), slow, desks.map(p => [p.x, 0.665, p.z + 0.585]), false); const pools = copies(scene, new THREE.PlaneGeometry(3.3, 1.9).rotateX(-Math.PI / 2), pool(), desks.map(p => [p.x, 0.024, p.z + 0.55]), false); pools.receiveShadow = false; pools.renderOrder = 1; // after the mats it lies on
@@ -125,7 +126,7 @@ export function fitDen(scene, { add, copies, blocks, overhead, desks, throne }) 
   const tubes = desks.flatMap((p, i) => (i % 2 ? [] : [[p.x + 1.75, 5.35, p.z + 1.2]]));
   overhead.add(copies(scene, new THREE.TorusGeometry(1.05, 0.035, 8, 6).rotateX(Math.PI / 2), lit('#d3dfd0'), tubes, false), copies(scene, new THREE.CylinderGeometry(0.01, 0.01, ROOM.h - 5.35, 6), black, tubes.flatMap(([x, y, z]) => [[x - 1.05, (ROOM.h + y) / 2, z], [x + 1.05, (ROOM.h + y) / 2, z]]), false));
   for (const s of [-1, 1]) { const x = s * 19.6; add(box(1.1, 0.5, 3, 0.18), soft, x, 0.42, 14.2); add(box(0.4, 1, 3, 0.16), soft, x + s * 0.55, 0.78, 14.2); add(new THREE.BoxGeometry(0.02, 0.02, 2.7), glow, x - s * 0.555, 0.42, 14.2, { cast: false }); add(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 6), shell, x - s * 1.7, 0.46, 14.2); add(new THREE.CylinderGeometry(0.06, 0.06, 0.44, 12), black, x - s * 1.7, 0.22, 14.2); blocks.push([x - 0.8, x + 0.85, 12.6, 15.8, 0.68], [x - s * 1.7 - 0.6, x - s * 1.7 + 0.6, 13.6, 14.8, 0.5]); }
-  const green = [[-X + 1.1, -Z + 1.1], [X - 1.1, -Z + 1.1], [X - 1.1, Z - 1.1], [-X + 1.1, Z - 1.1], [-6.25, -Z + 0.62], [6.25, -Z + 0.62], [X - 1, 1.7], [X - 1, 7.7]], blade = new THREE.SphereGeometry(0.5, 14, 10).scale(0.32, 1.5, 0.12).translate(0, 0.62, 0);
+  const green = [[-X + 1.1, -Z + 1.1], [X - 1.1, -Z + 1.1], [X - 1.1, Z - 1.1], [-X + 1.1, Z - 1.1], [-6.25, -Z + 0.62], [6.25, -Z + 0.62], [X - 1, 2], [X - 1, 11]], blade = new THREE.SphereGeometry(0.5, 14, 10).scale(0.32, 1.5, 0.12).translate(0, 0.62, 0);
   copies(scene, new THREE.CylinderGeometry(0.42, 0.34, 0.7, 6), shell, green.map(([x, z]) => [x, 0.35, z])); copies(scene, blade, mat('#2f8a3f', { roughness: 0.9 }), green.flatMap(([x, z], i) => Array.from({ length: 9 }, (_, k) => [x + Math.cos(k * 2.4 + i) * 0.17, 0.75, z + Math.sin(k * 2.4 + i) * 0.17, k * 2.4 + i, 0.72 + ((k * 7 + i) % 5) * 0.1])));
   for (const [x, z] of green) blocks.push([x - 0.45, x + 0.45, z - 0.45, z + 0.45]);
 

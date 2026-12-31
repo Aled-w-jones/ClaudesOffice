@@ -1,12 +1,15 @@
 # Claude's Office
 
+**Version 1.4.4**
+
 Walk round a 3D office and see what every Claude Code session on your computer is doing right now.
 
 - **Claude** sits on his throne, with your request and its current step on a big sheet of paper. The **Agent messages** button on it shows everything Claude has told you, itself and each agent. His **speech bubble** is for talking to him without leaving the office.
 - **Agents** arrive when Claude starts them, sit in a department that suits their job, and show their own work on their own paper. When they finish, they relax. If you run out of tokens, they beg for more.
 - **The walls** hold a Kanban, three C4 whiteboards, a staff board, the messages between Claude and its agents, and the screenshots they take.
-- **The clock above the door** shows how much of your 5-hour limit has gone. It needs [the mod](#4-switch-on-the-mod).
-- **Each session** gets its own floor.
+- **The clock above the door** shows how much of your 5-hour limit has gone, with your weekly limit on the small gauge in the middle. Click it for the details. It needs [the mod](#4-switch-on-the-mod).
+- **The games room**, through the opening on the right, has darts, pool, basketball and curling for while you wait. There's a coffee machine by the lounge too.
+- **Each session** gets its own floor. Close a chat and its floor leaves the list a few seconds later. Open it again within a day and the floor comes back as it was.
 
 This is an unofficial project. It isn't made or endorsed by Anthropic.
 
@@ -101,9 +104,23 @@ To move or delete the folder, first run `claude plugin uninstall office-link@cla
 | T | Say something to Claude |
 | 1 to 9 | Go to Claude (1) or an agent |
 | V | See the whole floor from above |
+| G | Go to the games room |
 | M | Switch between looking with the mouse and dragging |
 
 While you hold Ctrl, W closes the browser tab, as it always does. The page asks first, so you won't lose your place by accident.
+
+## Games
+
+Press **G**, or walk through the opening in the right-hand wall. Click a game to play it, and walk away to stop. The card in the corner still tells you if someone needs you.
+
+In every game you aim by looking, hold the mouse button (or Space) to power up, and let go to play. R starts again. Your best scores are kept in your browser.
+
+- **Darts:** 301 in as few darts as you can.
+- **Pool:** clear the table in as few shots as you can, with the 8 last.
+- **Basketball:** 45 seconds. A basket is 2 points, or 3 if it touches nothing but net.
+- **Curling:** four stones each against the office. Q and E choose which way the stone curls, and holding the button while it slides sweeps the ice.
+
+Click the coffee machine by the lounge to make a coffee, and again to drink it.
 
 ## Themes
 
@@ -112,7 +129,7 @@ Press the button to the left of the door to open the theme menu, then pick how t
 - **Default:** the bright office.
 - **Medieval dungeon:** stone walls and floor, torches on the walls and candles on the tables, chalk on purple slate, and agents in potato sacks chained to wooden tables. When agents finish, they walk to a cage. If they get more work, they go back to their desks.
 - **Fab shop:** steel tables, signs with the letters cut right through the metal, and long tube lights along the roof. Claude has a boiler suit and a welding mask flipped up, and the agents have boiler suits and welding goggles. When agents finish, they go and do some metalwork: welding a motorcycle frame, wheeling a panel, hammering a petrol tank or working on an engine.
-- **Gaming den:** dark mode, in matt black with soft green light. PCs under the desks, headsets for everyone (Claude's has ears), dark boards and screens, and dark menus to match.
+- **Gaming den:** dark mode, in matt black with soft green light. PCs under the desks, headsets for everyone (Claude's has ears), a big gaming chair instead of the throne, dark boards and screens, and dark menus to match.
 
 ## Talking to Claude
 
@@ -147,7 +164,7 @@ What was tested, with Claude Code 2.1.358 on Windows:
 
 How the two ends talk: the mod asks `GET /listen/<session id>?as=mod`, which answers with a message or with 204 after 25 seconds. It says what became of it with `POST /listen/<session id>` (`{ note, ok, why }`), and sends limits with `POST /usage`. While the mod is there, messages go through it alone. If it ever lets one drop, the office goes back to the hooks. The office's end is "the speech bubble" and "your limits" in `server/state.mjs`, with tests in `test/`.
 
-Worth adding if the user likes it: a one-time code, because another program on this computer could pretend to be the office page and post a message; the weekly limit on the clock; talking to one agent rather than to Claude.
+Worth adding if the user likes it: a one-time code, because another program on this computer could pretend to be the office page and post a message; talking to one agent rather than to Claude.
 
 ## Make it yours
 

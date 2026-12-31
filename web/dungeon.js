@@ -158,7 +158,7 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   const light = candles(scene, copies, halo, [...desks.flatMap((p, i) => [-1, 1].map(s => [p.x + s * 1.16, 0.765, p.z + 0.46, (i + (s > 0 ? 1 : 0)) % 2 ? 0.2 : 0.32])), ...[-1, 1].flatMap(s => [[1.82, 0.5, 0.3], [2.04, 0.3, 0.52], [2.1, 0.12, 0.2]].map(([x, z, h]) => [throne.x + s * x, throne.y + 0.925, throne.z + z, h]))]);
   for (const s of [-1, 1]) torch(s * 6.25, -Z + 0.04, 0, true); // between the boards
   for (const z of [-5.8, 5.8]) torch(-X + 0.04, z, Math.PI / 2, true);
-  for (const [z, lit] of [[-5.2, true], [3.4, false], [9.4, true]]) if (clear(z, 0.2)) torch(X - 0.04, z, -Math.PI / 2, lit);
+  for (const [z, lit] of [[-5.2, true], [2.1, false], [10.9, true]]) if (clear(z, 0.2)) torch(X - 0.04, z, -Math.PI / 2, lit);
   for (const s of [-1, 1]) torch(s * 5.6, Z - 0.04, Math.PI, true);
 
   // narrow windows with bars, and the night outside
@@ -166,8 +166,7 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   const arch = new THREE.Shape(); arch.moveTo(-0.7, -1.1); arch.lineTo(0.7, -1.1); arch.lineTo(0.7, 0.5); arch.absarc(0, 0.5, 0.7, 0, Math.PI); arch.lineTo(-0.7, -1.1);
   const pane = new THREE.ShapeGeometry(arch, 16), at = pane.attributes.position; for (let i = 0; i < at.count; i++) pane.attributes.uv.setXY(i, at.getX(i) / 1.4 + 0.5, (at.getY(i) + 1.1) / 2.3);
   const edge = mat('#5c5866');
-  for (const [x, z, ry] of [[X - 0.03, 6.4, -Math.PI / 2], [X - 0.03, 14.7, -Math.PI / 2], [X - 0.03, -1.2, -Math.PI / 2], [-14, Z - 0.03, Math.PI], [13.2, Z - 0.03, Math.PI], [-8.6, Z - 0.03, Math.PI], [9.2, Z - 0.03, Math.PI]]) {
-    if (x > X - 1 && !clear(z, 1)) continue;
+  for (const [x, z, ry] of [[-14, Z - 0.03, Math.PI], [13.2, Z - 0.03, Math.PI], [-8.6, Z - 0.03, Math.PI], [9.2, Z - 0.03, Math.PI]]) {
     const g = new THREE.Group(); g.position.set(x, 4.5, z); g.rotation.y = ry; scene.add(g); g.add(new THREE.Mesh(pane, night.material));
     const put = (geo, m, px, py) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, 0.06); g.add(o); };
     put(new THREE.BoxGeometry(1.8, 0.2, 0.3), edge, 0, -1.18); for (const s of [-1, 1]) put(new THREE.BoxGeometry(0.18, 1.65, 0.2), edge, s * 0.78, -0.3); put(new THREE.TorusGeometry(0.78, 0.1, 8, 24, Math.PI), edge, 0, 0.5);
@@ -175,7 +174,7 @@ export function furnish(scene, { add, copies, blocks, overhead, wood, desks, thr
   }
 
   // barrels, where the office has its plants
-  const spots = [[-X + 1, -Z + 1], [X - 1, -Z + 1], [-X + 1, Z - 1], [-X + 1.05, Z - 2.1], [-6.25, -Z + 0.68], [6.25, -Z + 0.68], [X - 0.8, 4.4], [X - 0.8, 8.3]].filter(([x, z]) => x < X - 0.9 || clear(z, 0.5));
+  const spots = [[-X + 1, -Z + 1], [X - 1, -Z + 1], [-X + 1, Z - 1], [-X + 1.05, Z - 2.1], [-6.25, -Z + 0.68], [6.25, -Z + 0.68], [X - 0.8, 2.1], [X - 0.8, 10.9]].filter(([x, z]) => x < X - 0.9 || clear(z, 0.5));
   const curve = [[0.36, 0], [0.45, 0.28], [0.47, 0.5], [0.45, 0.72], [0.36, 1], [0, 1]].map(p => new THREE.Vector2(...p));
   copies(scene, new THREE.LatheGeometry(curve, 22), wood, spots.map(([x, z], i) => [x, 0, z, i]));
   copies(scene, new THREE.TorusGeometry(0.452, 0.022, 6, 28).rotateX(Math.PI / 2), iron, spots.flatMap(([x, z]) => [[x, 0.25, z], [x, 0.75, z]]));

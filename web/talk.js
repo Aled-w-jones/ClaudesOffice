@@ -73,6 +73,7 @@ export class Talk {
 
   /** Follows what became of your message, and what he says back. */
   update(f) {
+    if (this.isOpen && this.f && f.id !== this.f.id) { $('#talk').hidden = true; $('#view').focus({ preventScroll: true }); this.say('That chat has closed, so your message wasn’t sent. Press T to see it again.', ''); } // or your words would go to a different chat
     this.f = f; if (this.isOpen) this.explain(); const m = this.sent; if (!m || !f || m.floor !== f.id || this.isOpen) return;
     if (!m.heard) { if (f.talk?.notes.find(n => n.id === m.id)?.status !== 'heard') return; m.heard = true; if (!this.inView()) this.say('has your message.', 'Claude', 5000); }
     const now = words(f.main), done = f.main.status === 'idle' || f.main.status === 'failed';

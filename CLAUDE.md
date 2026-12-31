@@ -23,10 +23,11 @@ This only works for sessions on the user's own computer. If you are running in t
 | Where | What |
 | --- | --- |
 | `hooks/hooks.json` | Which events are reported, and the one place the port is set |
-| `hooks/wake.mjs` | Runs at session start and before each prompt. Opens the office if it's closed |
+| `hooks/wake.mjs` | Runs at session start and before each prompt. Opens the office if it's closed, and says which process the session runs in |
 | `hooks/listen.mjs` | Waits in the background while Claude is idle, so a message from the speech bubble can wake him |
 | `mods/office-link/` | A mod that passes on the user's words and usage limits. A separate plugin: README.md says how to switch it on |
 | `server/state.mjs` | Turns events into sessions, agents, cards and messages |
+| `server/open.mjs` | Works out which chats are really open, so floors of closed ones leave the list. It reads Claude Code's own list in `~/.claude/sessions`, but never the `.key` files there, which hold secrets |
 | `server/describe.mjs` | Turns a tool call into plain words, hides secrets, picks departments |
 | `server/c4.mjs` | Reads and checks `.office/c4.json`, or sketches one from folders |
 | `server/shots.mjs` | Spots screenshots in what an agent opened or made, and keeps copies for the wall. Also keeps the ones the user adds to a message |
@@ -39,7 +40,14 @@ This only works for sessions on the user's own computer. If you are running in t
 | `web/fabshop.js` | The fab shop's benches, machines, motorcycle parts and roof lights, and where finished agents stand to work |
 | `web/overalls.js` | The fab shop's boiler suits, goggles and welding mask, and how each metalworking job moves |
 | `web/gaming.js` | The gaming den's floor, walls, lights, PCs, chairs, arcade machines and headsets. Its dark menus are at the end of `web/style.css`, under `[data-theme="gaming"]` |
-| `web/room.js` | How big the room is and where the boards hang |
+| `web/room.js` | How big the rooms are, where the boards hang, and which patch of the games room each game has |
+| `web/gamesroom.js` | The games room's walls, floor and opening. It builds the four games and whatever `web/sports/decor.js` adds |
+| `web/sports/sports.js` | Runs the game you are playing: your mark, your clicks and keys, and the score card. Every game answers to the same few calls, listed at the top |
+| `web/sports/kit.js` | What the games share: aiming, best scores, the line of text, and each theme's colours |
+| `web/sports/darts.js`, `pool.js`, `basketball.js`, `curling.js` | The games, one file each |
+| `web/sports/decor.js` | The games room's lamps, sign, windows and seats in each theme |
+| `web/coffee.js` | The coffee machine by the lounge |
+| `web/chair.js` | Claude's gaming chair, which takes the throne's place in the gaming den |
 | `web/crew.js` | The balls, their papers and the letters |
 | `web/pastimes.js` | What people do when they aren't working: begging for tokens, phones, face masks, cold drinks |
 | `web/draw.js` | Everything drawn on papers, boards, the speech bubble and the usage clock |
@@ -48,7 +56,7 @@ This only works for sessions on the user's own computer. If you are running in t
 | `web/panel.js`, `web/walk.js`, `web/main.js` | Corner card and reader, controls, and the loop that ties it together |
 
 - There is no build step and there are no dependencies. Keep it that way: `web/vendor/three.min.js` is the whole of three.js in one file.
-- Changes in `web/` show up after a browser refresh. After changing `server/` or `hooks/`, raise the version in `.claude-plugin/plugin.json`: the next prompt in any session swaps the running office for the new one, and open pages reload. Sessions that are already open only notice new hooks after `/reload-plugins`. While you work on it, `node office.mjs stop` then `node office.mjs` does the same.
+- Changes in `web/` show up after a browser refresh. After changing `server/` or `hooks/`, raise the version in `.claude-plugin/plugin.json` (and to match, in `package.json` and at the top of `README.md`): the next prompt in any session swaps the running office for the new one, and open pages reload. Sessions that are already open only notice new hooks after `/reload-plugins`. While you work on it, `node office.mjs stop` then `node office.mjs` does the same.
 - A hook must never slow a session. `wake.mjs` always exits 0, and the server answers at once. The one time the office holds a session back is `onStop` in `server/state.mjs`, once, for the first C4 map. It leaves scripts (`claude -p`) alone, because holding one back would replace its answer. A turn also carries on if the user typed something in the speech bubble that Claude hasn't seen yet.
 - What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user.
 - Text from sessions is untrusted. Draw it on a canvas or add it with `textContent`, never as HTML.

@@ -1,6 +1,6 @@
 {
   "name": "claudes-office",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "license": "MIT",
   "description": "Watch your Claude Code sessions at work in a 3D office: live papers on every desk, a Kanban, C4 whiteboards and a staff board."
 }

@@ -5,11 +5,15 @@ import path from 'node:path';
 import { ACTIVITY, DEPARTMENTS, clean, department, describe, nextTime, oneLine, outOfTokens, plain, yourWords } from './describe.mjs';
 import { C4_FILE, c4Stamp, isProject, liveBoxes, loadC4, mapText, projectRoot } from './c4.mjs';
 import { Letters } from './letters.mjs';
+import { isPid } from './open.mjs';
 import { Shots, folderName } from './shots.mjs';
 
 const NAMES = 'Nova Pip Juno Otis Wren Kit Fern Rudy Tess Moss Zed Uma Bo Nell Vic Sol Iris Gus Mabel Finn Dot Hugo Ziggy Olive Ned Lark Bea Rex Poppy Tock'.split(' ');
 const SEATS = 4; // desks per department
 const MIN = 60_000;
+const QUIET = 10_000; // a session heard from this recently is open, whatever anyone says
+const DOUBTED = 30 * MIN; // the same, for one we have wrongly judged closed before
+const HIDDEN_FOR = 24 * 60 * MIN, MOST_HIDDEN = 12; // closed floors, kept in case their chats are opened again
 const GENERIC = /^(general-purpose|claude|explore|plan|workflow.*|)$/i;
 // Prompts Claude Code sends itself, such as an agent reporting back. They aren't requests from you.
 const MACHINE = /^\s*<(task-notification|teammate-message|system-reminder|local-command|command-name|command-message|bash-|cross-session|channel|agent-)/i;
@@ -36,30 +40,30 @@ function tidy(s) {
 }
 
 export class Office extends EventEmitter {
-  constructor({ saveFile = null, shotsDir = null } = {}) {
+  constructor({ saveFile = null, shotsDir = null, chats = null } = {}) {
     super();
     this.sessions = new Map();
+    this.hidden = new Map(); // floors whose chats have closed. Nobody sees them, but the next event brings one back as it was
+    this.chats = chats; this.strikes = new WeakMap(); // who to ask which chats are open, and how many times running each was said to be closed
     this.saveFile = saveFile;
     this.letters = new Letters();
     this.ears = new Map(); // who in each session is waiting to hear from you
     this.usage = {}; // how much of your limits you have used: { five_hour: { used, resets, at }, seven_day }
     this.load();
     for (const s of this.sessions.values()) this.catchUp(s);
-    this.shots = shotsDir && new Shots(shotsDir); this.shots?.tidy(this.sessions.keys());
+    this.shots = shotsDir && new Shots(shotsDir); this.shots?.tidy([...this.sessions.keys(), ...this.hidden.keys()]);
   }
 
   // ---------------------------------------------------------------- people
 
   session(ev) {
-    let s = this.sessions.get(ev.session_id);
+    let s = this.sessions.get(ev.session_id) || this.show(this.hidden.get(ev.session_id), ev);
     if (!s) {
       const root = projectRoot(ev.cwd);
       // A new session in a project takes over the floor its closed one had.
-      for (const x of this.sessions.values()) if (x.ended && x.root === root) this.forget(x);
-      const used = new Set([...this.sessions.values()].map(x => x.floor));
-      let floor = 1; while (used.has(floor)) floor++;
+      for (const x of this.sessions.values()) if (x.ended && x.root === root) this.hide(x);
       s = {
-        id: ev.session_id, floor, root, project: root.split(/[\\/]/).filter(Boolean).at(-1) || root, title: '', model: '', demo: !!ev.demo,
+        id: ev.session_id, floor: this.freeFloor(), root, project: root.split(/[\\/]/).filter(Boolean).at(-1) || root, title: '', model: '', demo: !!ev.demo,
         startedAt: Date.now(), seenAt: Date.now(), ended: false, n: 0,
         agents: {}, past: [], requests: [], tasks: {}, messages: [], spawns: {}, shots: [], c4: loadC4(root),
       };
@@ -68,6 +72,7 @@ export class Office extends EventEmitter {
     }
     s.seenAt = Date.now(); s.shots ||= [];
     if (ev.entrypoint) s.scripted = /^sdk/.test(ev.entrypoint); // claude -p and the SDK: someone else is reading the answer
+    if (isPid(ev.claude?.pid) && typeof ev.claude.host === 'string') { const { pid, host } = ev.claude; s.proc = { pid, host, at: Date.now(), listed: s.proc?.pid === pid && s.proc.host === host && s.proc.listed }; } // from hooks/wake.mjs
     if (ev.transcript_path) s.transcript = ev.transcript_path;
     if (ev.session_title) s.title = oneLine(yourWords(ev.session_title, { cut: true, bare: true }).text, 60);
     return s;
@@ -82,7 +87,26 @@ export class Office extends EventEmitter {
   /** Picks up anything new Claude has told you, itself or its agents. */
   catchUp(s) { this.letters.read(s).then(fresh => { if (fresh) this.changed(s); }).catch(() => {}); }
 
-  forget(s) { const ear = this.ears.get(s.id); if (ear) { this.hangUp(ear, 'hook'); this.hangUp(ear, 'mod'); this.ears.delete(s.id); } this.sessions.delete(s.id); this.letters.drop(s.id); this.shots?.drop(s.id); this.emit('gone', s.id); this.save(); }
+  freeFloor(wanted = 0) { const used = new Set([...this.sessions.values()].map(x => x.floor)); if (wanted && !used.has(wanted)) return wanted; let floor = 1; while (used.has(floor)) floor++; return floor; }
+
+  /** Its chat has closed, so the floor leaves the list. Anyone still waiting to hear from you is left waiting, in case we are wrong. */
+  hide(s) {
+    this.sessions.delete(s.id); this.hidden.set(s.id, s); s.hiddenAt = Date.now(); this.strikes.delete(s); this.letters.drop(s.id); this.emit('gone', s.id); this.save();
+    // Editors open and drop chats nobody ever used, so those are the first to go when there are too many.
+    const used = x => x.requests.length > 0; for (const x of [...this.hidden.values()].sort((a, b) => used(b) - used(a) || b.hiddenAt - a.hiddenAt).slice(MOST_HIDDEN)) this.forget(x);
+  }
+
+  /** Brings a hidden floor back, under its old number if nobody has taken it. */
+  show(s, ev) {
+    if (!s) return;
+    this.hidden.delete(s.id); s.floor = this.freeFloor(s.floor); delete s.hiddenAt; this.sessions.set(s.id, s); this.catchUp(s);
+    const reopened = ev?.hook_event_name === 'SessionStart' && ev.source !== 'compact';
+    if (reopened && !s.ended) this.onSessionEnd(s); // it did close, without saying so, and whatever was running then isn't now
+    s.doubted = !reopened && !s.ended; // a chat that carries on had never closed, so be slower to believe it next time
+    return s;
+  }
+
+  forget(s) { const seen = !this.hidden.delete(s.id); const ear = this.ears.get(s.id); if (ear) { this.hangUp(ear, 'hook'); this.hangUp(ear, 'mod'); this.ears.delete(s.id); } this.sessions.delete(s.id); this.letters.drop(s.id); this.shots?.drop(s.id); if (seen) this.emit('gone', s.id); this.save(); }
 
   newAgent(s, id, type) {
     return {
@@ -209,6 +233,7 @@ export class Office extends EventEmitter {
   /** Takes one hook event. Returns a reply for Claude Code, or null to say nothing. */
   handle(ev) {
     if (!ev?.session_id || !ev.hook_event_name) return null;
+    if (ev.hook_event_name === 'SessionEnd' && !this.sessions.has(ev.session_id)) { const s = this.hidden.get(ev.session_id); if (s && !s.ended) { this.onSessionEnd(s); this.hangUp(this.ears.get(s.id) || {}, 'hook'); this.save(); } return null; } // no need for a floor just to say goodbye
     const s = this.session(ev);
     const on = this['on' + ev.hook_event_name];
     let reply = on ? on.call(this, s, ev) : null;
@@ -518,15 +543,34 @@ export class Office extends EventEmitter {
   /** Runs every few seconds: sends finished agents home, forgets old sessions, notices C4 edits. */
   tick() {
     const now = Date.now();
+    for (const s of this.hidden.values()) if (now - s.hiddenAt > HIDDEN_FOR) this.forget(s);
     for (const s of this.sessions.values()) {
       for (const a of Object.values(s.agents)) if (a.id !== 'main' && isOver(a) && now - a.endedAt > 10 * MIN) { this.retire(s, a); this.changed(s); }
       for (const n of s.notes || []) if (n.status === 'handed' && now - n.at > 20_000 && isFree(s.agents.main)) { n.status = 'waiting'; const ear = this.ears.get(s.id); if (ear && n.by === 'mod') ear.dropped = true; this.passOn(s); this.changed(s); } // nothing came of it, so try another way
-      if ((s.ended && now - s.endedAt > 30 * MIN) || now - s.seenAt > 12 * 60 * MIN) { this.forget(s); continue; }
+      if (s.ended && now - s.endedAt > 5000) { this.hide(s); continue; } // long enough to see it say so
+      if (now - Math.max(s.seenAt, s.listedAt || 0) > 12 * 60 * MIN) { this.forget(s); continue; }
       if (now - s.seenAt < 10 * MIN) {
         const stamp = c4Stamp(s.root);
         if (stamp !== s.c4.stamp || (s.resketch && s.c4.source === 'sketch' && now - (s.sketchedAt || 0) > 20_000)) { s.c4 = loadC4(s.root); s.resketch = false; s.sketchedAt = now; this.changed(s); }
       }
     }
+  }
+
+  /** Runs every few seconds: checks which chats are really open, and hides the floors of those that aren't. */
+  async look() {
+    const judged = () => [...this.sessions.values(), ...this.hidden.values()].filter(s => !s.demo && !s.ended); // the demo has no chat, and the ended have already told us
+    if (!this.chats || this.looking || !judged().length) return;
+    this.looking = true;
+    try {
+      const lists = await this.chats.read(judged()), everyone = [...this.sessions.values(), ...this.hidden.values()], now = Date.now();
+      for (const s of judged()) {
+        const ear = this.ears.get(s.id), verdict = this.chats.judge(s, everyone, lists, { listening: !!(ear?.hook || ear?.mod) });
+        if (verdict === 'listed') { s.listedAt = now; if (s.hiddenAt) { this.show(s); this.changed(s); } }
+        if (s.hiddenAt) continue;
+        const strikes = verdict === 'closed' ? (this.strikes.get(s) || 0) + 1 : 0; this.strikes.set(s, strikes);
+        if (strikes > 1 && now - s.seenAt > (s.doubted ? DOUBTED : QUIET)) this.hide(s); // twice running, so a file caught mid-change costs nobody their floor
+      }
+    } finally { this.looking = false; }
   }
 
   // ---------------------------------------------------------------- what the browser sees
@@ -597,14 +641,18 @@ export class Office extends EventEmitter {
   saveNow() {
     if (!this.saveFile) return;
     clearTimeout(this.saving); this.saving = null;
-    const data = [...this.sessions.values()].filter(s => !s.demo).map(s => ({ ...s, agents: Object.fromEntries(Object.entries(s.agents).map(([k, a]) => [k, { ...a, live: {} }])), past: s.past.map(a => ({ ...a, live: {} })) }));
+    const data = [...this.sessions.values(), ...this.hidden.values()].filter(s => !s.demo).map(s => ({ ...s, agents: Object.fromEntries(Object.entries(s.agents).map(([k, a]) => [k, { ...a, live: {} }])), past: s.past.map(a => ({ ...a, live: {} })) }));
     try { fs.mkdirSync(path.dirname(this.saveFile), { recursive: true }); fs.writeFileSync(this.saveFile, JSON.stringify(data)); } catch { /* the office still works without a memory */ }
   }
 
   load() {
     if (!this.saveFile) return;
     try {
-      for (const s of JSON.parse(fs.readFileSync(this.saveFile, 'utf8'))) if (Date.now() - s.seenAt < 6 * 60 * MIN) this.sessions.set(s.id, tidy(s));
+      const now = Date.now();
+      for (const s of JSON.parse(fs.readFileSync(this.saveFile, 'utf8'))) {
+        if (!s.hiddenAt && now - s.seenAt >= 6 * 60 * MIN) s.hiddenAt = now; // too old to show, unless its chat turns out to be open
+        if (!s.hiddenAt) this.sessions.set(s.id, tidy(s)); else if (now - s.hiddenAt < HIDDEN_FOR) this.hidden.set(s.id, tidy(s));
+      }
     } catch { /* first run */ }
   }
 }

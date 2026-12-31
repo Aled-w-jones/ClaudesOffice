@@ -37,7 +37,16 @@
   <footer><span><kbd>Enter</kbd>sends</span><span><kbd>Shift</kbd><kbd>Enter</kbd>new line</span><span><kbd>Esc</kbd>back</span><span class="send"><button id="add-pics" type="button" title="You can also paste one with Ctrl+V, or drop it anywhere on the page">Add screenshot</button><button type="submit">Send</button></span></footer>
 </form>
 
+<section id="play" aria-label="The game you are playing" hidden>
+  <h2></h2>
+  <dl></dl>
+  <p id="play-say" role="status"></p>
+  <div id="play-power" aria-hidden="true"><i></i></div>
+  <footer><button id="play-hold" type="button">Hold to play</button><button id="play-again" type="button">Start again</button><button id="play-stop" type="button">Leave</button></footer>
+</section>
+
 <div id="tools">
+  <button id="games" type="button">Games room</button>
   <button id="talk-open" type="button">Talk to Claude</button>
   <button id="above" type="button">See from above</button>
   <button id="mouse" type="button">Look with the mouse</button>

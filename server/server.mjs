@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { APP, DATA, PORT, ROOT, VERSION } from './boot.mjs';
 import { playDemo } from './demo.mjs';
+import { OpenChats } from './open.mjs';
 import { Office } from './state.mjs';
 
 const WEB = path.join(ROOT, 'web');
@@ -11,7 +12,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const MAX_BODY = 32 * 1024 * 1024;
 
 const SHOTS = path.join(DATA, 'shots');
-const office = new Office({ saveFile: path.join(DATA, 'state.json'), shotsDir: SHOTS });
+const office = new Office({ saveFile: path.join(DATA, 'state.json'), shotsDir: SHOTS, chats: new OpenChats() });
 const viewers = new Set();
 let lastEvent = Date.now();
 
@@ -30,7 +31,7 @@ office.on('change', id => {
 office.on('gone', id => { for (const res of viewers) send(res, 'gone', id); });
 office.on('usage', u => { for (const res of viewers) send(res, 'usage', u); });
 
-setInterval(() => office.tick(), 4000).unref();
+setInterval(() => { office.tick(); office.look().catch(log); }, 4000).unref();
 setInterval(() => {
   for (const res of viewers) res.write(': still here\n\n');
   if (!viewers.size && Date.now() - lastEvent > 12 * 3600_000) process.exit(0); // nobody is working or watching

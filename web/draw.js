@@ -381,15 +381,18 @@ export function drawWords(c, W, H, p, talk) {
   set(c, 30, FONT.text, v.soft); c.textAlign = 'right'; c.fillText('T to talk to me', W - m, foot - 26);
 }
 
-/** Looks like a clock, but the ring shows how much of your 5-hour limit has gone. */
+/** Looks like a clock, but the outer ring shows how much of your 5-hour limit has gone, and the small gauge in the middle how much of your weekly one. */
 export function drawUsage(c, W, H, usage) {
-  const v = sheetColours(), R = W / 2, five = usage?.five_hour, late = five?.resets && five.resets < Date.now(), known = five && !late, n = known ? Math.round(five.used) : 0, color = n >= 90 ? v.red : n >= 70 ? v.warn : v.green;
+  const v = sheetColours(), R = W / 2, G = R + 74; // G is how far down the weekly gauge sits
+  const read = l => { const late = !!l?.resets && l.resets < Date.now(), known = !!l && !late, n = known ? Math.round(l.used) : 0; return { late, known, n, resets: l?.resets, color: n >= 90 ? v.red : n >= 70 ? v.warn : v.green, ink: !known ? v.blank : n >= 90 ? v.red : v.ink }; };
+  const five = read(usage?.five_hour), week = read(usage?.seven_day);
   const at = (a, r) => [R + Math.sin(a) * r, R - Math.cos(a) * r], text = (s, size, y, font = FONT.text, ink = v.soft, weight = '') => { set(c, size, font, ink, weight); c.textAlign = 'center'; c.fillText(s, R, y); };
+  const ring = (l, y, r, thick) => { c.lineWidth = thick; c.strokeStyle = v.track; c.beginPath(); c.arc(R, y, r, 0, Math.PI * 2); c.stroke(); if (!l.n) return; c.strokeStyle = l.color; c.lineCap = l.n < 100 ? 'round' : 'butt'; c.beginPath(); c.arc(R, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * l.n / 100); c.stroke(); c.lineCap = 'butt'; };
   c.fillStyle = v.paper; c.fillRect(0, 0, W, H);
-  for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, big = i % 5 === 0; c.strokeStyle = big ? v.ink : v.tick; c.lineWidth = big ? 9 : 4; c.beginPath(); c.moveTo(...at(a, R - 20)); c.lineTo(...at(a, R - (big ? 50 : 36))); c.stroke(); }
-  const r = R - 92; c.lineWidth = 42; c.strokeStyle = v.track; c.beginPath(); c.arc(R, R, r, 0, Math.PI * 2); c.stroke();
-  if (n) { c.strokeStyle = color; c.lineCap = n < 100 ? 'round' : 'butt'; c.beginPath(); c.arc(R, R, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n / 100); c.stroke(); c.lineCap = 'butt'; }
-  if (known) { text(`${n}%`, 178, R + 34, FONT.hand, n >= 90 ? v.red : v.ink); text('of your 5-hour limit', 33, R + 84); if (five.resets) text(`Resets at ${clock(five.resets)}`, 33, R + 130, FONT.text, v.ink, 700); } else { text('?', 178, R + 30, FONT.hand, v.blank); text(late ? `Reset at ${clock(five.resets)}` : 'No reading yet', 35, R + 88, FONT.text, v.ink, 700); text('5-hour limit', 33, R + 132); }
+  for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, big = i % 5 === 0; c.strokeStyle = big ? v.ink : v.tick; c.lineWidth = big ? 9 : 4; c.beginPath(); c.moveTo(...at(a, R - 16)); c.lineTo(...at(a, R - (big ? 42 : 30))); c.stroke(); }
+  ring(five, R, R - 76, 46); ring(week, G, 114, 28);
+  text(five.known ? `${five.n}%` : '?', 122, R - 108, FONT.hand, five.ink); text(`5 hours · ${five.resets ? `${five.late ? 'reset' : 'resets'} ${clock(five.resets)}` : five.known ? 'used' : 'no reading yet'}`, 28, R - 74);
+  text(week.known ? `${week.n}%` : '?', 88, G + 20, FONT.hand, week.ink); text('this week', 30, G + 58);
 }
 
 // ---------------------------------------------------------------- signs and tags

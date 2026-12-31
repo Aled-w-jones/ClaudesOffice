@@ -1,5 +1,6 @@
 // Puts it together: listens to the office feed, keeps the 3D floor in step with it, and runs the frame loop.
 import * as THREE from './vendor/three.min.js';
+import { Sports } from './sports/sports.js';
 import { Letter, Person, STAGE_TOP } from './crew.js';
 import { chalkDust, drawC4, drawPlate, drawDept, drawKanban, drawMessages, drawShots, drawSign, drawTeam, drawUsage, fonts, photographers, setLogo } from './draw.js';
 import { Panel } from './panel.js';
@@ -30,7 +31,7 @@ const ray = new THREE.Raycaster(), spot = new THREE.Vector2();
 function under(x, y) {
   spot.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(spot, camera);
   const boss = people.get('main'), targets = [world.usage.mesh, ...Object.values(world.boards).map(b => b.mesh), ...[...people.values()].flatMap(p => (p.leaving ? [] : [p.ball, p.front])), ...(boss?.root.visible && boss.words.visible ? [boss.words] : [])];
-  targets.push(...world.button); const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
+  targets.push(...world.button, ...world.games.targets, ...world.coffee.targets); const hit = ray.intersectObjects(targets, false)[0], open = hit?.object.userData.open || null;
   const find = (spots, W, H) => spots?.find(s => { const x = hit.uv.x * W, y = (1 - hit.uv.y) * H; return x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h; });
   if (open?.id === 'shots') { const pic = find(shotSpots, ...BOARDS.shots.px); return pic ? { type: 'shot', id: pic.id } : open; }
   const p = open?.type === 'person' && people.get(open.id); // a button on someone's paper?
@@ -58,9 +59,10 @@ const beside = d => card() * d * half() * camera.aspect;
 const go = {
   above: () => { walk.above(); aboveLabel(); },
   mouse: () => { walk.want = !walk.want; try { localStorage.setItem('office-look', walk.want ? 'mouse' : 'drag'); } catch { /* fine without */ } if (walk.want) walk.catch(); else walk.free(); look(); },
-  pause: () => { walk.keys.clear(); walk.free(); }, // reading something: the mouse is yours
+  pause: () => { walk.keys.clear(); sports.cancel(); walk.free(); }, // reading something: the mouse is yours
   resume: () => walk.catch(),
   talk: () => talk.open(),
+  games: () => { walk.visit({ x: 24.6, z: 7.6, yaw: -Math.PI / 2 + 0.12, pitch: -0.1 }); aboveLabel(); },
   pick: () => { const hit = under(innerWidth / 2, innerHeight / 2); if (hit) open(hit); },
   floor: id => { picked = true; enter(id); },
   theme: t => changeTheme(t),
@@ -68,10 +70,11 @@ const go = {
   person: id => { const p = people.get(id); if (!p) return; const h = p.home, d = p.main ? 4.15 : 2.2; walk.visit({ x: h.x, z: h.z + d, pitch: p.main ? -0.05 : -0.24 }); aboveLabel(); },
   board: id => { const b = BOARDS[id], d = Math.max(b.h / 2 / half(), b.w / 2 / (half() * camera.aspect * (1 - card()))) * 1.04; const s = beside(d); walk.visit({ x: b.at[0] + Math.sin(b.turn) * d - Math.cos(b.turn) * s, z: b.at[2] + Math.cos(b.turn) * d + Math.sin(b.turn) * s, y: b.behindClaude ? 3.3 : 2.9, yaw: b.turn, pitch: b.behindClaude ? 0.02 : 0.05 }); walk.viewing = id; aboveLabel(); },
 };
+const sports = new Sports(walk, camera, () => look()); sports.move(world.games.games);
 const panel = new Panel(go), at = new THREE.Vector3();
 /** Whether Claude's speech bubble is on screen and close enough to read. */
 const bubbleInView = () => { const w = people.get('main')?.words; if (!w?.visible || !w.parent.visible) return false; w.getWorldPosition(at); if (at.distanceTo(camera.position) > 11) return false; at.project(camera); return at.z < 1 && Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.9; };
-const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : (hit.type === 'theme' && world.press(), panel.show(hit)));
+const talk = new Talk(go, bubbleInView), open = hit => (hit.type === 'talk' ? talk.open() : hit.type === 'game' ? (sports.start(hit.id), walk.catch()) : hit.type === 'coffee' ? world.coffee.press() : (hit.type === 'theme' && world.press(), panel.show(hit)));
 walk.shift = () => -beside(34);
 const aboveLabel = () => { document.querySelector('#above').textContent = walk.far ? 'Walk around' : 'See from above'; };
 
@@ -84,8 +87,8 @@ const HINTS = {
 };
 try { if (localStorage.getItem('office-look') === 'drag') walk.want = false; } catch { /* fine without */ }
 function look() {
-  const state = walk.caught ? 'looking' : walk.held ? 'free' : walk.want ? 'off' : 'drag'; if (document.body.dataset.look === state) return; document.body.dataset.look = state;
-  document.querySelector('#hint').replaceChildren(...HINTS[state].map(([key, text]) => { const s = document.createElement('span'); if (key) { const k = document.createElement('kbd'); k.textContent = key; s.append(k); } s.append(text); return s; }));
+  const state = walk.caught ? 'looking' : walk.held ? 'free' : walk.want ? 'off' : 'drag', game = sports.now?.id || ''; if (document.body.dataset.look === state && document.body.dataset.game === game) return; Object.assign(document.body.dataset, { look: state, game });
+  document.querySelector('#hint').replaceChildren(...(game ? [...(state === 'looking' ? [] : [state === 'off' ? ['Click', 'the office to aim with the mouse'] : ['Drag', 'aim']]), ...sports.now.keys, ['W A S D', 'walk away']] : HINTS[state]).map(([key, text]) => { const s = document.createElement('span'); if (key) { const k = document.createElement('kbd'); k.textContent = key; s.append(k); } s.append(text); return s; }));
   document.querySelector('#mouse').textContent = walk.want ? 'Drag to look instead' : 'Look with the mouse';
 }
 look();
@@ -122,8 +125,8 @@ function changeTheme(to) {
   if (changing || to === theme()) return; changing = true;
   setTimeout(() => { // once the menu has gone
     for (const p of people.values()) p.dispose(); people.clear(); for (const l of letters.splice(0)) scene.remove(l.o); scene.remove(world.place);
-    world.place.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.dispose?.(); });
-    turnTo(to); world = build(); walk.blocks = world.blocks; boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
+    sports.stop(); world.place.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.dispose?.(); });
+    turnTo(to); world = build(); walk.blocks = world.blocks; sports.move(world.games.games); boardKeys = {}; usageKey = ''; paintUsage(); if (current) sync(false); changing = false;
   }, 60);
 }
 
@@ -149,12 +152,12 @@ const list = () => [...floors.values()].sort((a, b) => a.floor - b.floor);
 const best = () => [...floors.values()].sort((a, b) => a.ended - b.ended || a.demo - b.demo || b.seenAt - a.seenAt)[0];
 function arrived(f) {
   const fresh = !floors.has(f.id); floors.set(f.id, f);
-  if (current?.id === f.id) { current = f; sync(); } else if (!current || (fresh && !picked && (current.ended || current.demo || current.main.status === 'idle'))) { enter(f.id); return; }
+  if (current?.id === f.id) { current = f; sync(); } else if (!current || (fresh && !picked && !talk.isOpen && (current.ended || current.demo || current.main.status === 'idle'))) { enter(f.id); return; }
   panel.floors(list(), current);
 }
 /** The clock above the door. It also needs another look now and then, because a reading runs out when your limit resets. */
 let usageKey = '';
-function paintUsage() { const key = JSON.stringify([usage, usage.five_hour?.resets < Date.now()]); if (key === usageKey) return; usageKey = key; world.usage.paint((c, W, H) => drawUsage(c, W, H, usage)); panel.usage(usage); }
+function paintUsage() { const key = JSON.stringify([usage, usage.five_hour?.resets < Date.now(), usage.seven_day?.resets < Date.now()]); if (key === usageKey) return; usageKey = key; world.usage.paint((c, W, H) => drawUsage(c, W, H, usage)); panel.usage(usage); }
 paintUsage(); setInterval(paintUsage, 20_000);
 
 let version = ''; // when the office is updated, this page follows
@@ -185,9 +188,9 @@ renderer?.setAnimationLoop(now => {
     }
     paintOneBoard();
   }
-  world.shop?.frame(dt, calm.matches);
+  world.shop?.frame(dt, calm.matches); sports.frame(dt, calm.matches); world.coffee.frame(dt, calm.matches);
   for (const c of world.cages) c.swing([...people.values()].some(p => p.path.length && Math.hypot(p.at.x - c.gate.x, p.at.z - c.gate.z) < 2.6) ? 1 : 0, dt);
   for (let i = letters.length - 1; i >= 0; i--) if (letters[i].frame(dt)) letters.splice(i, 1);
   renderer.render(scene, camera);
 });
-window.office = { walk, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };
+window.office = { sports, get world() { return world; }, walk, people, floors, go, talk, panel, renderer, scene, camera, get current() { return current; } };
