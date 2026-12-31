@@ -132,6 +132,8 @@ export function buildAnnex(scene, { copies, blocks, overhead, wall, trim, box, g
   const open = { type: 'chat' }, ask = sign(look.card, 1100, 300, 'Talk to me about your projects', 'Click me, or press T', 82); put(new THREE.BoxGeometry(1.36, 0.42, 0.04), look.frame, C, TABLE.y + 0.2, TABLE.z - 0.58, PI, 0.16);
   const card = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.349), ask); card.position.set(C, TABLE.y + 0.204, TABLE.z - 0.603); card.rotation.set(0.16, PI, 0, 'YXZ'); card.rotation.x = -0.16; card.userData.open = open; inner.add(card);
   const cosy = sign(look.card, 1200, 330, 'Got an idea?', 'Let’s work it out together, then send it to Claude Code', 140); hang(cosy, 3.2, 0.88, C, 3.66, DEN.to - 0.05, PI);
+  // the drawing board, over the sofa. web/board.js says what's on it, and the board takes no more than one picture's worth of drawing when that changes
+  const plans = sheet(1700, 850), BX = dr + 0.09; put(block(3.76, 1.96, 0.07), look.frame, dr + 0.045, 2.42, 34.2, R); const pinned = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.8), plans.material); pinned.position.set(BX, 2.42, 34.2); pinned.rotation.y = R; pinned.userData.open = { type: 'drawing' }; inner.add(pinned);
   // a sofa on the right, shelves on the left
   const sx = dr + 0.72; put(box(1.1, 0.5, 2.8, 0.18), look.cloth, sx, 0.42, 34.2); put(box(0.4, 1, 2.8, 0.16), look.cloth, sx - 0.48, 0.78, 34.2); for (const s of [-1, 1]) put(box(1.0, 0.3, 0.32, 0.12), look.cloth, sx, 0.72, 34.2 + s * 1.3); blocks.push([dr, sx + 0.55, 32.6, 35.8, 0.68]);
   const bx = dl - 0.24; for (const y of [0.12, 0.8, 1.48, 2.16]) put(block(0.42, 0.06, 2.6), look.table, bx, y, 34); for (const s of [-1, 1]) put(block(0.42, 2.2, 0.06), look.table, bx, 1.1, 34 + s * 1.3); blocks.push([bx - 0.25, dl, 32.6, 35.4]);
@@ -171,7 +173,7 @@ export function buildAnnex(scene, { copies, blocks, overhead, wall, trim, box, g
 
   const ease = (a, b, dt, speed) => a + (b - a) * (1 - Math.exp(-speed * dt)), inChat = p => p.x > dr && p.x < dl && p.z > DEN.from && p.z < DEN.to && p.y < HIGH, inBreak = p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && p.y < HIGH;
   let t = 0, blink = 2, bob = 0;
-  const planner = { targets: [...him.targets, card, screen, ...snack.screens], show(on) { place.visible = signs.visible = on; if (!on) inner.visible = rest.visible = false; }, frame(dt, camera, chat, calm) {
+  const planner = { board: plans, targets: [...him.targets, card, pinned, screen, ...snack.screens], show(on) { place.visible = signs.visible = on; if (!on) inner.visible = rest.visible = false; }, frame(dt, camera, chat, calm) {
     const p = camera.position; rest.visible = p.y > ROOM.h || seesIn(p, left); high.visible = p.y < ROOM.h; inner.visible = p.y > ROOM.h || (p.z > Z && !inBreak(p)) || p.z <= Z && Math.abs(p.x - C) * (HALL.to - Z) < GAP * (Z + HALL.to - 2 * p.z); // from the main room you only see in when both doorways line up
     if (!inner.visible) return;
     t += dt; const busy = !!chat?.busy, near = p.z > HALL.from, turn = near ? THREE.MathUtils.clamp(Math.atan2(-(p.x - C), SEAT.z - p.z), -0.7, 0.7) : 0; // looks up at visitors

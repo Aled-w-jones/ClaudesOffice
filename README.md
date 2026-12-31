@@ -2,7 +2,7 @@
 
 ![Claude in his crown, with six of his staff](logo.png)
 
-**Version 1.4.4**
+**Version 1.10.0**
 
 Walk round a 3D office and see what every Claude Code session on your computer is doing right now.
 
@@ -131,7 +131,8 @@ Walk up to the double doors marked **Way out** and they slide open. Behind them 
 
 To go straight to the Consultant, click **Consultant** on the card in the corner. Once you're through the doors, the card can take you to the other rooms and back to the office.
 
-- **Consultant:** an ordinary chat with Claude about your projects. He has no tools and can't see your files. Pick a session under "Plans go to", and when you tell him to put the plan through, he writes it up and passes it to Claude Code there. It uses your own Claude sign-in and counts towards your limits.
+- **Consultant:** an ordinary chat with Claude about your projects. He can read the files in the projects open in the office, so ask him about your code. Each answer lists what he opened. He can't change or run anything. Files that usually hold passwords or keys stay closed, and anything that looks like one elsewhere is hidden, but no filter catches everything. Pick a session under "Plans go to", and when you tell him to put the plan through, he writes it up and passes it to Claude Code there. It uses your own Claude sign-in and counts towards your limits.
+- **Drawing board:** a board for each project, on the wall in the Consultant's room and under Drawing board in the corner card. Write what you've done, what you're doing or what needs doing, such as "finished the login page, doing the menu next", or tell the Consultant to put what you've talked about on the board. Claude works out which projects a note is about. Simple changes, such as finished or started, happen at once, with an Undo. New tasks, dropped tasks and Tidy up are suggestions until you've checked them. Your words are kept as you wrote them, and if he can't be reached, the note is tried again. Drag tasks between Ideas, Ready, In progress, To check and Done, and send one to an open session: he gets the task with the whole overview. When he finishes, it goes to To check, and you say when it's done. On the New projects board, Create project turns an idea into a folder with a brief, a local git repo and its own board, and opens Claude Code there. You choose the name and place first, and nothing goes to GitHub. Sorting a note uses some of your Claude usage. The boards stay on your computer, in `~/.claudes-office/boards`, never in your projects.
 - **Break room:** an arcade machine and a big screen, for while Claude works. Walk up to either and you zoom in.
 - **Bunnyhop:** bunnyhop maps. Run with W, then hold Space to keep hopping, and swing the mouse with A or D to gain speed.
 - **Surf:** surf maps. Hold the key that points at the ramp, and look along it.

@@ -239,9 +239,21 @@
         "id": "chat",
         "kind": "component",
         "name": "Consultant",
-        "desc": "Plain Claude, passes plans",
+        "desc": "Reads code, passes plans",
         "paths": [
-          "server/chat.mjs"
+          "server/chat.mjs",
+          "server/look.mjs"
+        ]
+      },
+      {
+        "id": "board",
+        "kind": "component",
+        "name": "Drawing board",
+        "desc": "Sorts notes, starts projects",
+        "paths": [
+          "server/board.mjs",
+          "server/sorter.mjs",
+          "server/create.mjs"
         ]
       },
       {
@@ -256,6 +268,16 @@
       }
     ],
     "links": [
+      {
+        "from": "chat",
+        "to": "board",
+        "label": "puts ideas up"
+      },
+      {
+        "from": "board",
+        "to": "state",
+        "label": "sends tasks"
+      },
       {
         "from": "front",
         "to": "state",

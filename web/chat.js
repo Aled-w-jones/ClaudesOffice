@@ -12,7 +12,7 @@ const STARTERS = [
 ];
 
 /** el('p.note', {title}, 'text', child) */
-function el(spec, props, ...kids) {
+export function el(spec, props, ...kids) {
   const [tag, ...cls] = spec.split('.'), e = document.createElement(tag); if (cls.length) e.className = cls.join(' ');
   for (const [k, v] of Object.entries(props || {})) if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v);
   e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false && k !== '')); return e;
@@ -104,7 +104,7 @@ export function blocks(source, deep = 0) {
 }
 
 /** Shows some writing in a box, leaving the blocks that haven't changed alone, so you can select or copy while he is still going. */
-function write(host, text) {
+export function write(host, text) {
   const next = blocks(text), had = host.parts || []; let n = 0; while (n < next.length && had[n]?.key === next[n].key) n++;
   for (const p of had.slice(n)) p.node.remove();
   host.parts = next.map((b, k) => (k < n ? had[k] : { key: b.key, node: b.make() })); host.append(...host.parts.slice(n).map(p => p.node));
@@ -214,6 +214,12 @@ export class Chat {
     const r = await ask('/stop', { id }); if (!r.ok) { this.stopping = null; this.note = r.why || 'He couldn’t be stopped. Try again.'; } else setTimeout(() => { if (this.stopping === id) { this.stopping = null; this.foot(); } }, 4000); this.foot();
   }
 
+  /** Puts an overview on the board again, if it didn't get there. */
+  async putUp(message) {
+    const id = this.id; if (this.passing.get(message) === true) return; this.passing.set(message, true); this.draw();
+    const r = await ask('/board', { id, message, floor: this.target() }); if (r.ok) { this.passing.delete(message); if (id === this.id) await this.load(id); } else { this.passing.set(message, r.why || 'That didn’t get through.'); this.draw(); }
+  }
+
   async pass(message) {
     const floor = this.target(), id = this.id; if (!floor || this.passing.get(message) === true) return; this.passing.set(message, true); this.draw();
     const r = await ask('/pass', { id, message, floor }); if (r.ok) { this.passing.delete(message); if (id === this.id) await this.load(id); } else { this.passing.set(message, r.why || 'That didn’t get through.'); this.draw(); }
@@ -259,9 +265,10 @@ export class Chat {
     clearTimeout(this.timer); this.timer = 0; if (!this.isOpen) return;
     const c = this.now, p = this.waiting, log = $('#chat-log'), host = $('#chat-messages'), stay = this.atBottom(), messages = c?.messages || [], last = messages.at(-1), kids = [];
     this.picker(); $('#chat h2').textContent = c?.title || 'New chat'; this.foot(); if (this.list) return;
-    for (const m of messages) if (m.text || m.plan) kids.push(this.row(m));
+    for (const m of messages) if (m.text || m.plan || m.idea || m.looked?.length) kids.push(this.row(m));
     if (p) kids.push(this.row({ id: 'pending', who: 'you', text: p.text }));
-    if (p || (c?.busy && !(last?.who === 'claude' && last.text))) kids.push(this.one('thinking', '', () => el('div.thinking', null, el('i'), el('i'), el('i'), el('span', null, 'Thinking'))));
+    const seen = p ? null : last?.looked?.at(-1), doing = !seen ? 'Thinking' : seen.how === 'read' ? `Reading ${seen.what}` : seen.how === 'board' ? 'Looking at the drawing board' : seen.how === 'searched' ? `Searching ${seen.project}` : `Looking through ${seen.what || seen.project}`;
+    if (p || (c?.busy && !(last?.who === 'claude' && last.text))) kids.push(this.one('thinking', doing, () => el('div.thinking', null, el('i'), el('i'), el('i'), el('span', null, doing))));
     if (this.loading) kids.push(this.one('loading', '', () => el('p.quiet', null, 'Opening your chat')));
     const bad = p || c?.busy || this.loading ? '' : this.failed || c?.trouble; if (bad) kids.push(this.one('trouble', JSON.stringify([bad, !!this.failed, last?.id]), () => this.trouble(bad)));
     kids.forEach((k, i) => { if (host.children[i] !== k) host.insertBefore(k, host.children[i] || null); }); while (host.children.length > kids.length) host.lastChild.remove();
@@ -275,11 +282,27 @@ export class Chat {
   row(m) {
     let r = this.rows.get(m.id); if (!r) { const you = m.who === 'you', text = el('div.text'); r = { node: el(`div.msg.${you ? 'you' : 'claude'}`, null, el('span.unseen', null, you ? 'You: ' : 'Claude: '), text), text, plan: null, planKey: '' }; this.rows.set(m.id, r); }
     if (r.shown !== m.text) { r.shown = m.text; if (m.who === 'you') r.text.textContent = m.text; else write(r.text, m.text || ''); } r.text.hidden = !m.text;
+    if (m.looked?.length && r.looks !== m.looked.length) { r.looks = m.looked.length; const node = this.looked(m); if (r.seen) r.seen.replaceWith(node); else r.text.before(node); r.seen = node; }
+    if (m.idea) { const tried = this.passing.get(m.id), key = JSON.stringify([m.idea, tried]); if (key !== r.ideaKey) { r.ideaKey = key; const node = this.idea(m, tried); if (r.idea) r.idea.replaceWith(node); else r.text.after(node); r.idea = node; } }
     if (m.plan) {
       const p = m.plan, live = this.office().floors.find(f => f.id === p.floor && !f.ended), to = p.state === 'failed' ? this.sessions().find(f => f.id === this.target()) : null, tried = this.passing.get(m.id), key = JSON.stringify([p, live?.id, to?.id, to?.project, tried]);
       if (key !== r.planKey) { r.planKey = key; const held = r.plan?.contains(document.activeElement), node = this.plan(m, live, to, tried); if (r.plan) r.plan.replaceWith(node); else r.node.append(node); r.plan = node; if (held) $('#to-planner').focus({ preventScroll: true }); }
     }
     return r.node;
+  }
+
+  /** What he opened to answer you. The names come from him, so they go in as text. */
+  looked(m) {
+    const files = new Set(m.looked.flatMap(l => (l.how === 'read' ? [l.what] : l.files || []).map(f => `${l.project}/${f}`))).size, key = `looks ${m.id}`, many = new Set(m.looked.map(l => l.project)).size > 1;
+    const all = el('details.looks', { ontoggle: e => { if (e.target.open) this.open_.add(key); else this.open_.delete(key); } }, el('summary', null, files ? `Looked in ${files} file${files === 1 ? '' : 's'}` : m.looked.some(l => l.how !== 'board') ? 'Looked through the files' : 'Looked at the drawing board'),
+      el('ul', null, m.looked.map(l => l.how === 'board' ? el('li', null, 'Read the drawing board', l.project && ` for ${l.project}`) : el('li', null, l.how === 'read' ? 'Read ' : l.how === 'searched' ? 'Searched for ' : 'Listed ', el('b', null, l.what || 'all of it'), many && l.project ? ` in ${l.project}` : '', l.how === 'searched' && (l.files?.length ? `, and saw lines from ${l.files.join(', ')}` : ', and found nothing'))))); if (this.open_.has(key)) all.open = true; return all;
+  }
+
+  /** An overview he put on the drawing board. */
+  idea(m, tried) {
+    const i = m.idea, failed = i.state === 'failed', busy = tried === true, key = `idea ${m.id}`, text = el('div.text'), show = () => { if (!text.parts) write(text, i.text || ''); }, all = el('details', { ontoggle: e => { if (e.target.open) { this.open_.add(key); show(); } else this.open_.delete(key); } }, el('summary', null, 'Read the whole overview'), text); if (this.open_.has(key)) { show(); all.open = true; }
+    return el(`section.plan.${failed ? 'failed' : 'sent'}`, { 'aria-label': 'Put on the drawing board' }, el('h3', null, i.title || 'Overview'), el('p.state', null, failed ? 'This didn’t get onto the board' : `On the drawing board for ${i.board}`), el('p.why', null, failed ? (typeof tried === 'string' ? tried : i.why) : 'Claude splits it into tasks, and you check them there.'), all,
+      el('div.do', null, failed ? el('button.strong', { type: 'button', disabled: busy, onclick: () => this.putUp(m.id) }, busy ? 'Putting it up' : 'Try again') : el('button', { type: 'button', onclick: () => this.go.drawing(i.at, i.idea) }, 'Open the drawing board')));
   }
 
   plan(m, live, to, tried) {

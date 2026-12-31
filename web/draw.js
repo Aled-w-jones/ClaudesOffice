@@ -213,6 +213,19 @@ function board(c, W, H, title, note = '') {
 
 const COLS = [['todo', 'To do', 'soft'], ['doing', 'Doing', 'blue'], ['you', 'Needs you', 'red'], ['done', 'Done', 'green']];
 
+/** The drawing board on the Consultant's wall: tasks for later, by column. Click it to use it. */
+export function drawIdeas(c, W, H, b, names) {
+  const tasks = b?.tasks || [], sorting = (b?.ideas || []).filter(i => i.state !== 'sorted'); board(c, W, H, `Drawing board${b?.name ? `: ${b.name}` : ''}`, tasks.length || sorting.length ? '' : 'Nothing here yet. Click to add an idea, or ask the Consultant to put one up.');
+  const pad = 40, cw = (W - pad * 2) / names.length, top = 130, nh = 104, rows = Math.floor((H - top - 130) / (nh + 12));
+  names.forEach(([key, name], i) => {
+    const x = pad + i * cw, all = tasks.filter(t => t.state === key), cards = key === 'done' ? all.slice().reverse() : all, more = cards.length > rows; if (i) { c.fillStyle = on().line; c.fillRect(x - 6, top - 6, 3, H - top - 24); }
+    set(c, 40, FONT.hand, on().ink); c.fillText(name, x + 12, top + 36); const tw = c.measureText(name).width; set(c, 28, FONT.text, on().soft); c.fillText(String(all.length), x + 24 + tw, top + 34);
+    cards.slice(0, more ? rows - 1 : rows).forEach((t, n) => { const y = top + 58 + n * (nh + 12); c.fillStyle = on().note; c.fillRect(x + 8, y, cw - 28, nh); if (dark()) { c.strokeStyle = on().line; c.lineWidth = 2; c.strokeRect(x + 8, y, cw - 28, nh); } c.fillStyle = t.blocked ? on().red : t.who === 'you' ? AMBER : on().green; c.fillRect(x + 8, y, 7, nh); set(c, 26, FONT.text, on().ink, 700); block(c, t.title, x + 26, y + 6, cw - 56, 3, 30); });
+    if (more) { set(c, 32, FONT.hand, on().soft); c.fillText(`and ${cards.length - rows + 1} more`, x + 16, top + 58 + (rows - 1) * (nh + 12) + 40); }
+  });
+  if (sorting.length) { set(c, 32, FONT.hand, on().red); const n = sorting.filter(i => ['check', 'unsorted'].includes(i.state)).length; c.fillText(n ? `${n} ${n === 1 ? 'note is' : 'notes are'} waiting for you to look at` : 'Claude is sorting a note', pad + 12, H - 30); }
+}
+
 export function drawKanban(c, W, H, f) {
   const people = everyone(f); const total = Object.values(f.board).reduce((n, l) => n + l.length, 0);
   board(c, W, H, 'Kanban', total ? '' : 'Cards appear here as soon as you ask for something.');

@@ -33,7 +33,12 @@ This only works for sessions on the user's own computer. If you are running in t
 | `server/shots.mjs` | Spots screenshots in what an agent opened or made, and keeps copies for the wall. Also keeps the ones the user adds to a message |
 | `server/letters.mjs` | Reads what Claude told you, itself and its agents from the session's transcript |
 | `server/demo.mjs` | The pretend session |
-| `server/chat.mjs` | The Consultant: plain chat with no tools, and handing a finished plan to a session |
+| `server/chat.mjs` | The Consultant: his chats, and handing a finished plan to a session |
+| `server/claude.mjs` | Finds and starts the installed Claude program, for the two below |
+| `server/board.mjs` | The drawing board: keeps each project's notes and tasks in the office's data folder, has notes sorted, makes and undoes simple updates, and sends tasks to sessions |
+| `server/sorter.mjs` | What the sorter is told, and the checks on what he answers. New tasks, drops and tidying are only ever suggestions |
+| `server/create.mjs` | Turns an idea into a project: folder, brief, git, its own board and a Claude Code window. Only a click on the page may start it, it never touches a folder that exists, and no path goes into a command |
+| `server/look.mjs` | All the Consultant can do: list, search and read files in open projects, and read the drawing boards. It must never write, run anything, follow a link out of a project or open a private file |
 | `server/maps.mjs` | Lists community maps from GameBanana, installs them and serves them. Every download is treated as hostile: size limits, only map and texture files taken out, nothing ever run |
 | `server/scenery.mjs` | Fetches photographs for outside the windows from Poly Haven, only when the user picks one and only those listed in `web/views.js`, and keeps them |
 | `web/views.js`, `web/scenery.js` | The list of real views, and the glass that shows one. Look at a photograph before you list it, and set which way it faces |
@@ -66,6 +71,7 @@ This only works for sessions on the user's own computer. If you are running in t
 | `web/games/` | The arcade machine's games, one file each. Each is only rules and drawing: `index.js` lists them, and `test/` has a bot play each one |
 | `web/tv.js` | The big screen. Shows Stremio's own web page in a frame behind the 3D picture, which has a hole cut in it. The frame is another site: keep it sandboxed and away from the office |
 | `web/chat.js` | The Consultant's chat window |
+| `web/board.js` | The drawing board's window, and what the board on the Consultant's wall shows. Not the Kanban, which shows what a session is doing now |
 | `web/mover.js` | Counter-Strike's movement rules, for the built-in and downloaded maps |
 | `web/loading.js` | The endless white room behind the Bunnyhop and Surf doors: the big screen, and a portal for each map you have. It has the camera while you're in it, as `web/play.js` does in a map |
 | `web/maps.js` | The map browser that opens from the big screen in the white room. One window, showing one kind of map at a time |
@@ -79,7 +85,7 @@ This only works for sessions on the user's own computer. If you are running in t
 - There is no build step and there are no dependencies. Keep it that way: `web/vendor/three.min.js` is the whole of three.js in one file.
 - Changes in `web/` show up after a browser refresh. After changing `server/` or `hooks/`, raise the version in `.claude-plugin/plugin.json` (and to match, in `package.json` and at the top of `README.md`): the next prompt in any session swaps the running office for the new one, and open pages reload. Sessions that are already open only notice new hooks after `/reload-plugins`. While you work on it, `node office.mjs stop` then `node office.mjs` does the same.
 - A hook must never slow a session. `wake.mjs` always exits 0, and the server answers at once. The one time the office holds a session back is `onStop` in `server/state.mjs`, once, for the first C4 map. It leaves scripts (`claude -p`) alone, because holding one back would replace its answer. A turn also carries on if the user typed something in the speech bubble that Claude hasn't seen yet.
-- What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user. The same goes for `POST /api/chat`. A plan from the Consultant's room always says that Claude wrote it and the user asked for it to be passed on.
+- What the user types in the speech bubble reaches Claude, so `POST /api/say` only takes it from the office's own page. Keep it that way. Pass the words on exactly as typed, and never dress up anything else as the user. The same goes for `POST /api/chat` and `POST /api/board`. A task from the drawing board always says that the office passed it on, and who wrote what. Only the user marks a task as done. A plan from the Consultant's room always says that Claude wrote it and the user asked for it to be passed on.
 - Community maps belong to the people who made them. Never put one in this repo, and keep the credit and the link to its page. Tests build their own tiny maps.
 - Text from sessions is untrusted. Draw it on a canvas or add it with `textContent`, never as HTML.
 - Run `npm test` after changing anything in `server/`. Use `node office.mjs demo` to see a busy floor without spending tokens.
