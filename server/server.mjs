@@ -2,9 +2,13 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { APP, DATA, PORT, ROOT, VERSION } from './boot.mjs';
+import { Chat } from './chat.mjs';
 import { playDemo } from './demo.mjs';
 import { OpenChats } from './open.mjs';
+import { Maps, Plain } from './maps.mjs';
+import { Scenery } from './scenery.mjs';
 import { Office } from './state.mjs';
 
 const WEB = path.join(ROOT, 'web');
@@ -13,6 +17,9 @@ const MAX_BODY = 32 * 1024 * 1024;
 
 const SHOTS = path.join(DATA, 'shots');
 const office = new Office({ saveFile: path.join(DATA, 'state.json'), shotsDir: SHOTS, chats: new OpenChats() });
+const chat = new Chat({ office, dir: DATA });
+const maps = new Maps({ dir: DATA, log: err => log(err) });
+const scenery = new Scenery({ dir: DATA, log: err => log(err) });
 const viewers = new Set();
 let lastEvent = Date.now();
 
@@ -30,11 +37,14 @@ office.on('change', id => {
 });
 office.on('gone', id => { for (const res of viewers) send(res, 'gone', id); });
 office.on('usage', u => { for (const res of viewers) send(res, 'usage', u); });
+chat.on('chat', c => { lastEvent = Date.now(); for (const res of viewers) send(res, 'chat', c); });
+chat.on('bit', b => { for (const res of viewers) send(res, 'chat-bit', b); });
+maps.on('map', m => { lastEvent = Date.now(); for (const res of viewers) send(res, 'map', m); });
 
 setInterval(() => { office.tick(); office.look().catch(log); }, 4000).unref();
 setInterval(() => {
   for (const res of viewers) res.write(': still here\n\n');
-  if (!viewers.size && Date.now() - lastEvent > 12 * 3600_000) process.exit(0); // nobody is working or watching
+  if (!viewers.size && !chat.busy && !maps.busy && Date.now() - lastEvent > 12 * 3600_000) process.exit(0); // nobody is working or watching
 }, 20_000).unref();
 
 // ---- only this computer may talk to the office, and the only web page that may is the office's own
@@ -44,6 +54,7 @@ const allowed = req => {
   if (!req.headers.origin) return true;
   try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; }
 };
+const fromPage = req => !!req.headers.origin && /^application\/json/.test(req.headers['content-type'] || ''); // and `allowed` has checked that the origin is ours
 const isPage = req => !!(req.headers.origin || req.headers['sec-fetch-site']);
 
 function body(req) {
@@ -75,9 +86,33 @@ async function answer(req, res) {
   }
   // What you type into the speech bubble reaches Claude, so it is only taken from the office page itself.
   if (req.method === 'POST' && url.pathname === '/api/say') {
-    if (!req.headers.origin || !/^application\/json/.test(req.headers['content-type'] || '')) { json(403, {}); return; }
+    if (!fromPage(req)) { json(403, {}); return; }
     const { floor, text, pictures } = JSON.parse(await body(req)), note = office.tell(floor, text, [].concat(pictures || [])); json(note ? 200 : 409, note || {}); return;
   }
+  // The Consultant's room. A plan from here reaches a session too, so the same goes for it.
+  const ask = req.method === 'POST' && { '/api/chat': 'say', '/api/chat/stop': 'stop', '/api/chat/pass': 'pass' }[url.pathname];
+  if (ask) {
+    if (!fromPage(req)) { json(403, {}); return; }
+    const asked = JSON.parse(await body(req)) || {}, said = ask === 'stop' ? chat.stop(asked.id) : chat[ask](asked); json(said.why ? 409 : 200, said); return;
+  }
+  // Community maps. The office fetches these from GameBanana for you, so no other site may have it do so.
+  if (/^\/api\/maps(\/|$)/.test(url.pathname)) {
+    if (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])) { json(403, {}); return; }
+    const act = req.method === 'POST' && { '/api/maps/install': 'install', '/api/maps/remove': 'remove' }[url.pathname];
+    if (act) { if (!fromPage(req)) { json(403, {}); return; } const done = await maps[act]((JSON.parse(await body(req)) || {}).id); json(done.why ? 409 : act === 'install' ? 202 : 200, done); return; }
+    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+    if (url.pathname === '/api/maps') { json(200, await maps.list()); return; }
+    if (url.pathname === '/api/maps/browse') { try { json(200, await maps.browse(Object.fromEntries(url.searchParams))); } catch (err) { if (!(err instanceof Plain)) log(err); json(502, { why: err instanceof Plain ? err.message : 'Something went wrong while looking for maps. Try again.' }); } return; }
+    const look = /^\/api\/maps\/picture\/(gb-\d+)$/.exec(url.pathname), one = /^\/api\/maps\/(gb-\d+)(?:\/file\/([\w.+-]+))?$/.exec(url.pathname);
+    if (look) { const p = await maps.picture(look[1]); if (p) res.writeHead(200, { 'content-type': p.type, 'cache-control': 'private, max-age=86400' }).end(p.data); else res.writeHead(404).end('Not found'); return; }
+    if (!one || !one[2]) { const m = one && await maps.view(one[1]); json(m ? 200 : 404, m || { why: 'That map isn’t here any more.' }); return; }
+    const f = await maps.file(one[1], one[2]); if (!f) { json(404, { why: 'That file isn’t here.' }); return; }
+    const from = await fs.promises.open(f.full).catch(() => null); if (!from) { json(404, { why: 'That file isn’t here.' }); return; }
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': f.size, 'cache-control': 'no-cache' }); pipeline(f.size ? from.createReadStream({ end: f.size - 1 }) : from.createReadStream(), res, () => { /* the page left early */ }); return;
+  }
+  // The views from the windows. These are fetched for you too, so again no other site may ask.
+  const out = /^\/api\/scenery\/(\w+)(\/small)?$/.exec(url.pathname);
+  if (out) { if (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])) { json(403, {}); return; } if (req.method !== 'GET') { res.writeHead(405).end(); return; } await scenery.send(res, out[1], !!out[2]); return; }
   // The other end: a session waiting to hear from you. No web page may listen in.
   const ear = /^\/listen\/([\w-]+)$/.exec(url.pathname);
   if (ear) {
@@ -95,6 +130,9 @@ async function answer(req, res) {
 
   if (url.pathname === '/api/health') { json(200, { app: APP, version: VERSION, root: ROOT, pid: process.pid, floors: office.sessions.size }); return; }
   if (url.pathname === '/api/state') { json(200, office.views()); return; }
+  if (url.pathname === '/api/chat') { json(200, { chats: chat.list() }); return; }
+  const talk = /^\/api\/chat\/([\w-]+)$/.exec(url.pathname);
+  if (talk) { const c = chat.view(talk[1]); json(c ? 200 : 404, c || {}); return; }
   if (url.pathname === '/feed') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     viewers.add(res); req.on('close', () => viewers.delete(res));
@@ -116,8 +154,9 @@ async function answer(req, res) {
 }
 
 const log = err => { try { fs.mkdirSync(DATA, { recursive: true }); fs.appendFileSync(path.join(DATA, 'error.log'), `${new Date().toISOString()} ${err?.stack || err}\n`); } catch { /* nowhere to write */ } };
-process.on('uncaughtException', log).on('unhandledRejection', log);
+process.on('uncaughtException', log).on('unhandledRejection', log).on('exit', () => { chat.close(); maps.close(); });
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0)); // so that 'exit' is heard, and no answer is left running
 
 const listener = (req, res) => answer(req, res).catch(err => { log(err); if (!res.headersSent) res.writeHead(400); res.end(); });
-http.createServer(listener).on('error', err => { if (err.code !== 'EADDRINUSE') log(err); process.exit(err.code === 'EADDRINUSE' ? 0 : 1); }).listen(PORT, '127.0.0.1');
+http.createServer(listener).on('error', err => { if (err.code !== 'EADDRINUSE') log(err); process.exit(err.code === 'EADDRINUSE' ? 0 : 1); }).listen(PORT, '127.0.0.1', () => maps.open());
 http.createServer(listener).on('error', () => { /* no IPv6 on this computer */ }).listen(PORT, '::1');

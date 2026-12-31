@@ -15,8 +15,8 @@ export class Sports {
   /** onChange() hears when a game starts or stops. */
   constructor(walk, camera, onChange) {
     Object.assign(this, { walk, onChange, games: {}, now: null, held: false, shown: '' }); plug(camera);
-    const hold = $('#play-hold'); hold.addEventListener('pointerdown', e => { e.preventDefault(); hold.setPointerCapture(e.pointerId); this.press(); }); hold.addEventListener('pointerup', () => this.release()); hold.addEventListener('pointercancel', () => this.cancel());
-    $('#play-again').onclick = () => { this.now?.again?.(); $('#view').focus({ preventScroll: true }); }; $('#play-stop').onclick = () => { this.stop(); $('#view').focus({ preventScroll: true }); };
+    const hold = $('#sport-hold'); hold.addEventListener('pointerdown', e => { e.preventDefault(); hold.setPointerCapture(e.pointerId); this.press(); }); hold.addEventListener('pointerup', () => this.release()); hold.addEventListener('pointercancel', () => this.cancel());
+    $('#sport-again').onclick = () => { this.now?.again?.(); $('#view').focus({ preventScroll: true }); }; $('#sport-stop').onclick = () => { this.stop(); $('#view').focus({ preventScroll: true }); };
   }
 
   /** The building has been put up, perhaps in another theme. */
@@ -49,10 +49,10 @@ export class Sports {
 
   /** The card in the corner. All text goes in as text, never as HTML. */
   show(force) {
-    const g = this.now, card = $('#play'); if (!g) { card.hidden = true; this.shown = ''; return; }
-    const power = g.power ?? null, bar = $('#play-power'); bar.style.visibility = power === null ? 'hidden' : ''; bar.firstElementChild.style.width = `${Math.round((power || 0) * 100)}%`;
+    const g = this.now, card = $('#sport'); if (!g) { card.hidden = true; this.shown = ''; return; }
+    const power = g.power ?? null, bar = $('#sport-power'); bar.style.visibility = power === null ? 'hidden' : ''; bar.firstElementChild.style.width = `${Math.round((power || 0) * 100)}%`;
     const top = best(g.id), rows = [...(g.score?.() || []), ...(top === null ? [] : [['Best', g.bestText ? g.bestText(top) : String(top)]])], key = JSON.stringify([g.id, rows, said()]); if (!force && key === this.shown) return; this.shown = key;
-    card.hidden = false; $('#play h2').textContent = g.name; $('#play-say').textContent = said();
-    $('#play dl').replaceChildren(...rows.flatMap(([k, v]) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; return [a, b]; }));
+    card.hidden = false; $('#sport h2').textContent = g.name; $('#sport-say').textContent = said();
+    $('#sport dl').replaceChildren(...rows.flatMap(([k, v]) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; return [a, b]; }));
   }
 }

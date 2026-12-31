@@ -33,7 +33,7 @@ export class Talk {
   get isOpen() { return !$('#talk').hidden; }
   grow() { const t = $('#talk textarea'); t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight + 2, 190)}px`; }
 
-  open() { if (!this.f || this.isOpen) return; this.go.pause(); $('#talk').hidden = false; this.say(''); this.explain(''); $('#talk textarea').focus(); this.grow(); }
+  open() { if (this.go.elsewhere()) return; if (!this.f || this.isOpen) return; this.go.pause(); $('#talk').hidden = false; this.say(''); this.explain(''); $('#talk textarea').focus(); this.grow(); }
   close() { if (!this.isOpen) return; $('#talk').hidden = true; $('#view').focus({ preventScroll: true }); this.go.resume(); }
 
   /** Puts screenshots with your message, ready to send. */

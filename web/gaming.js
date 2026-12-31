@@ -1,7 +1,7 @@
 // The gaming den: matt black, with soft green light along the edges of things. world.js puts these in when that theme is on.
 // Also the headsets everyone wears there. The boards' and papers' dark colours are in draw.js, and the menus' are in style.css.
 import * as THREE from './vendor/three.min.js';
-import { GAMES, ROOM } from './room.js';
+import { DOORWAY, GAMES, ROOM } from './room.js';
 import { SIT, STAGE, sheet } from './world.js';
 
 export const GREEN = '#58a34c', STRIP = '#2b6b26'; // what is written or worn, and the long strips of light, which are dimmer because there are so many
@@ -98,8 +98,9 @@ export function fitDen(scene, { add, copies, blocks, overhead, desks, throne }) 
   const glow = lit(STRIP), slow = lit(STRIP), dim = lit('#1a3f19'), shell = mat('#232b26'), black = mat('#171c19', { roughness: 0.75 }), soft = mat('#29322c', { roughness: 0.9 }), box = (w, h, d, r = 0.04) => new THREE.RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
 
   // strips along the foot and the top of every wall
-  for (const [w, x, z, ry] of [[ROOM.w, 0, -Z + 0.06, 0], [ROOM.w, 0, Z - 0.06, Math.PI], [ROOM.d, -X + 0.06, 0, Math.PI / 2], [ROOM.d, X - 0.06, 0, -Math.PI / 2]]) for (const y of [0.345, ROOM.h - 0.05]) if (y > 1 || x < X - 1) add(new THREE.PlaneGeometry(w, 0.035), y < 1 ? glow : dim, x, y, z, { ry, cast: false, receive: false });
-  for (const [a, b] of [[-Z, GAMES.door[0]], [GAMES.door[1], Z]]) add(new THREE.PlaneGeometry(b - a, 0.035), glow, X - 0.06, 0.345, (a + b) / 2, { ry: -Math.PI / 2, cast: false, receive: false }); // the foot of the fourth wall stops for the way through
+  const X1 = X - 0.06, Z1 = Z - 0.06, half = DOORWAY.w / 2 + 0.16;
+  for (const [w, x, z, ry] of [[ROOM.w, 0, -Z + 0.06, 0], [ROOM.w, 0, Z1, Math.PI], [ROOM.d, -X1, 0, Math.PI / 2], [ROOM.d, X1, 0, -Math.PI / 2]]) add(new THREE.PlaneGeometry(w, 0.035), dim, x, ROOM.h - 0.05, z, { ry, cast: false, receive: false });
+  for (const [a, b, x, z, ry] of [[-X, X, 0, -Z + 0.06, 0], [-Z, Z, -X1, 0, Math.PI / 2], [-X, DOORWAY.x - half, 0, Z1, Math.PI], [DOORWAY.x + half, X, 0, Z1, Math.PI], [-Z, GAMES.door[0], X1, 0, -Math.PI / 2], [GAMES.door[1], Z, X1, 0, -Math.PI / 2]]) add(new THREE.PlaneGeometry(b - a, 0.035), glow, x || (a + b) / 2, 0.345, z || (a + b) / 2, { ry, cast: false, receive: false }); // the low ones stop for the ways through
 
   // each desk: a strip under the front edge and its light on the floor, a PC with three fans, and a gaming chair
   copies(scene, new THREE.BoxGeometry(2.36, 0.022, 0.022), slow, desks.map(p => [p.x, 0.665, p.z + 0.585]), false); const pools = copies(scene, new THREE.PlaneGeometry(3.3, 1.9).rotateX(-Math.PI / 2), pool(), desks.map(p => [p.x, 0.024, p.z + 0.55]), false); pools.receiveShadow = false; pools.renderOrder = 1; // after the mats it lies on
@@ -118,7 +119,7 @@ export function fitDen(scene, { add, copies, blocks, overhead, desks, throne }) 
   add(new THREE.BoxGeometry(8.5, 0.035, 0.035), glow, 0, 4.52, -4.58, { cast: false }); overhead.add(scene.children.at(-1)); // under the project's name
 
   // the way in: a lit frame round the doors, then honeycomb lights, and an arcade machine each side
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.04, 3.74, 0.03), glow, s * 1.98, 1.87, Z - 0.27, { cast: false }); add(new THREE.BoxGeometry(4, 0.04, 0.03), glow, 0, 3.72, Z - 0.27, { cast: false });
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.04, 4.12, 0.03), glow, s * 2.2, 2.06, Z - 0.27, { cast: false }); add(new THREE.BoxGeometry(4.44, 0.04, 0.03), glow, 0, 4.12, Z - 0.27, { cast: false });
   const cells = [[0, 0, 2], [1, 0, 1], [2, 0, 0], [-1, 1, 1], [0, 1, 0], [1, 1, 2], [0, 2, 1], [1, 2, 0], [-1, 2, 2]], r = 0.47, hex = new THREE.CylinderGeometry(r * 0.94, r * 0.94, 0.05, 6).rotateX(Math.PI / 2), greens = [slow, lit('#1f4d1d'), lit('#163216')];
   for (const s of [-1, 1]) { greens.forEach((m, n) => copies(scene, hex, m, cells.filter(q => q[2] === n).map(([i, j]) => [s * 7.1 + s * (i + (j % 2) / 2 - 0.5) * r * 1.74, 3.35 + j * r * 1.5, Z - 0.06]), false)); const lamp = new THREE.PointLight(GREEN, 3, 9, 1.8); lamp.position.set(s * 7.1, 3.8, Z - 1.4); scene.add(lamp); cabinet(add, blocks, s * 6.1, shell, glow); }
 

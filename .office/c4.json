@@ -22,6 +22,24 @@
         "kind": "external",
         "name": "Claude Code",
         "desc": "Sessions on this computer"
+      },
+      {
+        "id": "gb",
+        "kind": "external",
+        "name": "GameBanana",
+        "desc": "Community map downloads"
+      },
+      {
+        "id": "stremio",
+        "kind": "external",
+        "name": "Stremio",
+        "desc": "Films on the big screen"
+      },
+      {
+        "id": "ph",
+        "kind": "external",
+        "name": "Poly Haven",
+        "desc": "Real views for the windows"
       }
     ],
     "links": [
@@ -34,6 +52,26 @@
         "from": "cc",
         "to": "office",
         "label": "reports each step"
+      },
+      {
+        "from": "office",
+        "to": "cc",
+        "label": "passes on plans"
+      },
+      {
+        "from": "office",
+        "to": "gb",
+        "label": "fetches maps"
+      },
+      {
+        "from": "office",
+        "to": "stremio",
+        "label": "shows its page"
+      },
+      {
+        "from": "office",
+        "to": "ph",
+        "label": "fetches photos"
       }
     ]
   },
@@ -75,7 +113,7 @@
         "kind": "container",
         "name": "Office server",
         "tech": "Node.js",
-        "desc": "Turns events into floors",
+        "desc": "Runs floors and chat",
         "paths": [
           "server"
         ]
@@ -121,6 +159,11 @@
         "from": "mod",
         "to": "server",
         "label": "passes both on"
+      },
+      {
+        "from": "web",
+        "to": "server",
+        "label": "sends your chat"
       }
     ]
   },
@@ -143,7 +186,8 @@
         "name": "State",
         "desc": "Who is doing what",
         "paths": [
-          "server/state.mjs"
+          "server/state.mjs",
+          "server/open.mjs"
         ]
       },
       {
@@ -190,6 +234,25 @@
         "paths": [
           "server/demo.mjs"
         ]
+      },
+      {
+        "id": "chat",
+        "kind": "component",
+        "name": "Consultant",
+        "desc": "Plain Claude, passes plans",
+        "paths": [
+          "server/chat.mjs"
+        ]
+      },
+      {
+        "id": "maps",
+        "kind": "component",
+        "name": "Downloads",
+        "desc": "Game maps, window views",
+        "paths": [
+          "server/maps.mjs",
+          "server/scenery.mjs"
+        ]
       }
     ],
     "links": [
@@ -222,6 +285,21 @@
         "from": "state",
         "to": "letters",
         "label": "catches up"
+      },
+      {
+        "from": "front",
+        "to": "chat",
+        "label": "passes messages"
+      },
+      {
+        "from": "chat",
+        "to": "state",
+        "label": "hands over plans"
+      },
+      {
+        "from": "front",
+        "to": "maps",
+        "label": "asks for these"
       }
     ]
   }

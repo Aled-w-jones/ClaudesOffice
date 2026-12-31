@@ -33,5 +33,6 @@ export function buildGames(scene, { add, copies, blocks, overhead, floor, wall, 
 
   const kit = { scene, add, copies, blocks, overhead, look: look(), frame, window_ }, moves = decorate(kit), games = {};
   for (const g of [darts, pool, basketball, curling]) { const made = g.build(kit); games[g.id] = Object.assign(made, { id: g.id, name: g.name, keys: g.keys }); for (const t of made.targets) t.userData.open = { type: 'game', id: g.id }; }
-  return { games, targets: Object.values(games).flatMap(g => g.targets), flicker: t => moves.flicker?.(t) };
+  const M = 0.72, areas = [[X - 1.6, x0 + 1.4, door[0] + 0.3, door[1] - 0.3, top], [x0 + 0.6, x1 - 0.6, z0 + M, z1 - M, H]]; // where you can walk, for walk.js
+  return { areas, games, targets: Object.values(games).flatMap(g => g.targets), flicker: t => moves.flicker?.(t) };
 }

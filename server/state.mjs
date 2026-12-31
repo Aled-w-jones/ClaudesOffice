@@ -23,6 +23,8 @@ const NOTE = `The user is watching this session live in Claude's Office. It repo
 const MAP_FIRST = `Before you finish: this project still has no C4 map, and the user has made a quick first one part of hooking in. Write ${C4_FILE} now, using the "First map" part of the claudes-office:c4 skill. If the user has told you to skip it, just finish. End with one short line, because your answer is already on screen.`;
 const MOST_PICTURES = 6; // with one message
 const FROM_YOU = 'The user typed this to you in your speech bubble in Claude\'s Office, the 3D view of this session:';
+const FROM_PLANNER = 'This was passed on from the Consultant\'s room in Claude\'s Office, the 3D view of this session:';
+const MOST_TEXT = 8000, MOST_PLAN = 24_000; // characters you may type, and characters in a plan from the Consultant's room
 const isOver = a => a.status === 'done' || a.status === 'failed', isFree = a => ['idle', 'waiting', 'failed'].includes(a.status);
 
 export const modelName = id => {
@@ -288,16 +290,23 @@ export class Office extends EventEmitter {
 
   // ---------------------------------------------------------------- the speech bubble
 
-  /** Something you typed into Claude's speech bubble, with any screenshots you added: [{ name, data }], in base64. It is passed on at the first chance there is. */
-  tell(id, text, pictures = []) {
-    const s = this.sessions.get(id); text = String(text || '').trim(); if (!s || s.ended || s.scripted || !(text || pictures.length) || text.length > 8000 || pictures.length > MOST_PICTURES) return null; // cutting in on a script would spoil its answer
+  /** Something you typed into Claude's speech bubble, with any screenshots you added: [{ name, data }], in base64. It is passed on at the first chance there is.
+   * A `plan` ({ title, text }) comes from server/chat.mjs instead: `text` says so to Claude, and he is never told that you typed it. */
+  tell(id, text, pictures = [], plan = null) {
+    const s = this.sessions.get(id); text = String(text || '').trim(); if (!s || s.ended || s.scripted || !(text || pictures.length) || text.length > (plan ? MOST_PLAN : MOST_TEXT) || pictures.length > MOST_PICTURES) return null; // cutting in on a script would spoil its answer
     const pics = pictures.length ? this.shots?.attach(s, pictures) : []; if (!pics) return null;
     // Only text can be passed on, so Claude is told where each picture is. `give` is what he gets, and `text` is what the office shows.
     const give = [text, pics.map(p => `[Screenshot attached. Open it with Read: ${p.path}]`).join('\n')].filter(Boolean).join('\n\n');
-    const note = { id: `n${s.noteNo = (s.noteNo || 0) + 1}`, text: text || (pics.length === 1 ? 'Shared a screenshot' : `Shared ${pics.length} screenshots`), give, pics: pics.map(({ id, name }) => ({ id, name })), t: Date.now(), status: 'waiting' }; s.notes = [...(s.notes || []), note].slice(-20);
+    const note = { id: `n${s.noteNo = (s.noteNo || 0) + 1}`, text: plan ? `Plan from the Consultant's room: ${plan.title}\n\n${plan.text}` : text || (pics.length === 1 ? 'Shared a screenshot' : `Shared ${pics.length} screenshots`), give, pics: pics.map(({ id, name }) => ({ id, name })), t: Date.now(), status: 'waiting', ...(plan && { plan: true }) }; s.notes = [...(s.notes || []), note].slice(-20);
     if (s.demo) setTimeout(() => { this.heard(s, note, true); s.agents.main.saying = 'I heard you! But this shop is only pretend, so nothing will come of it. Hook a real session in and tell me again.'; this.changed(s); }, 1500).unref();
     else this.passOn(s);
     this.changed(s); return note;
+  }
+
+  /** Takes back a note that nobody has been given yet. False if it's too late. */
+  takeBack(id, noteId) {
+    const s = this.sessions.get(id) || this.hidden.get(id), i = s?.notes?.findIndex(n => n.id === noteId && n.status === 'waiting') ?? -1; if (i < 0) return false;
+    s.notes.splice(i, 1); if (s.hiddenAt) this.save(); else this.changed(s); return true; // a hidden floor may come back, and must not bring it along
   }
 
   /**
@@ -318,14 +327,14 @@ export class Office extends EventEmitter {
   passOn(s) {
     const ear = this.ears.get(s.id), note = s.notes?.find(n => n.status === 'waiting'), free = isFree(s.agents.main); if (!ear || !note || ear.stopped) return;
     const by = this.modHere(s) ? 'mod' : free ? 'hook' : null, give = by && ear[by]; if (!give) return;
-    Object.assign(note, { status: 'handed', by, at: Date.now() }); ear[by] = null; give({ id: note.id, text: note.give || note.text, from: FROM_YOU, busy: !free });
+    Object.assign(note, { status: 'handed', by, at: Date.now() }); ear[by] = null; give({ id: note.id, text: note.give || note.text, from: note.plan ? FROM_PLANNER : FROM_YOU, busy: !free });
   }
 
   /** While Claude works, a message rides along with the answer to one of his hooks, so he sees it at his next step. */
   slip(s, hook) {
     const notes = (s.notes || []).filter(n => n.status === 'waiting'); if (!notes.length || this.modHere(s)) return null;
     for (const n of notes) this.heard(s, n, true);
-    return { hookSpecificOutput: { hookEventName: hook, additionalContext: `${FROM_YOU}\n\n${notes.map(n => n.give || n.text).join('\n\n')}` } };
+    return { hookSpecificOutput: { hookEventName: hook, additionalContext: [[FROM_YOU, notes.filter(n => !n.plan)], [FROM_PLANNER, notes.filter(n => n.plan)]].filter(([, some]) => some.length).map(([from, some]) => `${from}\n\n${some.map(n => n.give || n.text).join('\n\n')}`).join('\n\n') } };
   }
 
   heard(s, note, midTurn = false) { if (note.status === 'heard') return; note.status = 'heard'; this.request(s, note.text, midTurn, note.pics); s.agents.main.status = 'thinking'; }

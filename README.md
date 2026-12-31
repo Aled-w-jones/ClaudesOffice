@@ -1,5 +1,7 @@
 # Claude's Office
 
+![Claude in his crown, with six of his staff](logo.png)
+
 **Version 1.4.4**
 
 Walk round a 3D office and see what every Claude Code session on your computer is doing right now.
@@ -9,6 +11,7 @@ Walk round a 3D office and see what every Claude Code session on your computer i
 - **The walls** hold a Kanban, three C4 whiteboards, a staff board, the messages between Claude and its agents, and the screenshots they take.
 - **The clock above the door** shows how much of your 5-hour limit has gone, with your weekly limit on the small gauge in the middle. Click it for the details. It needs [the mod](#4-switch-on-the-mod).
 - **The games room**, through the opening on the right, has darts, pool, basketball and curling for while you wait. There's a coffee machine by the lounge too.
+- **The Consultant**, through the double doors, helps you plan a project and passes the plan to Claude Code. A break room and some bigger games are [out there too](#through-the-doors).
 - **Each session** gets its own floor. Close a chat and its floor leaves the list a few seconds later. Open it again within a day and the floor comes back as it was.
 
 This is an unofficial project. It isn't made or endorsed by Anthropic.
@@ -109,7 +112,7 @@ To move or delete the folder, first run `claude plugin uninstall office-link@cla
 
 While you hold Ctrl, W closes the browser tab, as it always does. The page asks first, so you won't lose your place by accident.
 
-## Games
+## Games room
 
 Press **G**, or walk through the opening in the right-hand wall. Click a game to play it, and walk away to stop. The card in the corner still tells you if someone needs you.
 
@@ -121,6 +124,27 @@ In every game you aim by looking, hold the mouse button (or Space) to power up, 
 - **Curling:** four stones each against the office. Q and E choose which way the stone curls, and holding the button while it slides sweeps the ice.
 
 Click the coffee machine by the lounge to make a coffee, and again to drink it.
+
+## Through the doors
+
+Walk up to the double doors marked **Way out** and they slide open. Behind them is a corridor with four more rooms. Until then it's just Claude's office: nothing out there is drawn, and the doors close again behind you.
+
+To go straight to the Consultant, click **Consultant** on the card in the corner. Once you're through the doors, the card can take you to the other rooms and back to the office.
+
+- **Consultant:** an ordinary chat with Claude about your projects. He has no tools and can't see your files. Pick a session under "Plans go to", and when you tell him to put the plan through, he writes it up and passes it to Claude Code there. It uses your own Claude sign-in and counts towards your limits.
+- **Break room:** an arcade machine and a big screen, for while Claude works. Walk up to either and you zoom in.
+- **Bunnyhop:** bunnyhop maps. Run with W, then hold Space to keep hopping, and swing the mouse with A or D to gain speed.
+- **Surf:** surf maps. Hold the key that points at the ramp, and look along it.
+
+The arcade machine has Snake, Invaders, Pull the Plug, Blocks, Solitaire and Pinball. Games save themselves in your browser, so you can press B to walk away and carry on later. The big screen shows Stremio, if you have it running on this computer. If your browser asks about apps on this device, choose Allow, or Stremio can't play. It turns itself off a few seconds after you leave the room.
+
+The Bunnyhop and Surf doors each open into an endless white room with rows of portals, one for each map you have. Walk through a portal to play its map, and press B to come back. The first is a built-in map to learn on. For more, click the big screen to search real Counter-Strike 1.6 maps from GameBanana and install them. Each one you install gets its own portal. In downloaded maps, Shift or C crouches, E presses buttons, F saves your spot and G returns to it. Some maps use textures that come with the game itself. If you own it on Steam and have it installed, the office reads them from there. Otherwise plain squares stand in.
+
+In every map, R starts again and B brings you back.
+
+## The view
+
+Each theme draws its own view outside the windows. If you would rather look at a real place, press the tablet to the right of the doors and choose a city, beach, forest, mountains, desert, snow, lake or night. Press the kind you already have for the next view, or **The theme's own** to go back. They are 360° photographs from [Poly Haven](https://polyhaven.com), a free collection, and each is between 2 and 60 MB. The office fetches one the first time you pick it, then keeps it on this computer.
 
 ## Themes
 

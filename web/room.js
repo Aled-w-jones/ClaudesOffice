@@ -1,6 +1,8 @@
 // How big the room is and where the boards hang. It needs nothing else, so every theme can load it first.
 export const ROOM = { w: 46, d: 36, h: 6.6 };
 const X = ROOM.w / 2, Z = ROOM.d / 2;
+/** The way through to the corridor: the double doors everyone arrives by. `x` is their middle. */
+export const DOORWAY = { x: 0, w: 2.6, h: 3.3 };
 
 export const BOARDS = {
   kanban: { w: 15.3, h: 5.1, px: [2700, 900], at: [-14.35, 3.5, -Z + 0.09], turn: 0, name: 'Kanban' },

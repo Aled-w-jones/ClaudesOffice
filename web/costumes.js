@@ -1,10 +1,11 @@
 // What people wear in the dungeon: potato sacks and chains for the agents, a monk's robe, a beard and a burning crown for their Lord.
 // Sizes are for a ball of radius 1, facing +z.
 import * as THREE from './vendor/three.min.js';
-import { dance, flame } from './dungeon.js';
+import { join, still } from './merge.js';
+import { dance, flame, matt } from './dungeon.js';
 import { sheet } from './world.js';
 
-const M = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...more });
+const M = (color, more) => (more?.metalness ? new THREE.MeshStandardMaterial({ color, ...more }) : matt(color, more));
 const part = (g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); return o; };
 
 function weave(base, words) {
@@ -33,7 +34,7 @@ export function sack() {
   for (const s of [-1, 1]) g.add(part(new THREE.SphereGeometry(0.2, 12, 10).scale(1.5, 0.8, 0.7), c.sack, s * 0.78, 0.84, -0.2, 0, 0, s * 0.35));
   g.add(label, part(new THREE.BoxGeometry(0.4, 0.36, 0.04), c.patch, 0.72, 0.34, -0.76, 0, Math.PI - 0.76, 0.2));
   g.add(part(new THREE.TorusGeometry(0.9, 0.06, 8, 48), c.iron, 0, -0.68, 0, Math.PI / 2)); for (const s of [-1, 1]) g.add(part(new THREE.TorusGeometry(0.1, 0.032, 8, 18), c.iron, s * 1, -0.68, 0));
-  return g;
+  g.traverse(o => { if (o.isMesh) { still(o); o.userData.cast = o.material === c.sack; } }); join(g); return g; // only the cloth is worth a shadow
 }
 
 /** The Lord of the Agents. Call tick(t) to keep his crown burning. With your logo in place of his `face`, he wears only the robe. */
@@ -41,7 +42,7 @@ export function lord(face = true) {
   const c = cloths(), g = new THREE.Group(), blob = (x, y, z, sx, sy, sz, rz = 0, rx = 0) => new THREE.SphereGeometry(1, 14, 10).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz)), new THREE.Vector3(sx, sy, sz)));
   const skirt = [[1.0, -0.2], [1.06, -0.5], [1.09, -0.8], [1.12, -1.04], [1.13, -1.5]].map(p => new THREE.Vector2(...p));
   g.add(part(wrapped(1.06, 0.88, 0.2, 7), c.robe), hem(1.07, 0.9, 0.2, 0.12, c.fold), part(new THREE.LatheGeometry(skirt, 40), c.robe), part(new THREE.TorusGeometry(1.08, 0.05, 8, 48), c.rope, 0, -0.62, 0, Math.PI / 2));
-  if (!face) return g;
+  g.traverse(o => { o.userData.cast = o.material === c.robe; }); if (!face) return g;
   // the beard: rows of locks, widest at the cheeks and running to a point
   const locks = [];
   for (let row = 0; row < 8; row++) { const y = -0.48 - row * 0.19, half = 0.68 * (1 - row / 9), n = Math.max(1, 7 - row); for (let i = 0; i < n; i++) { const x = n > 1 ? -half + 2 * half * i / (n - 1) : 0, z = Math.sqrt(Math.max(0.1, 1.1 - x * x - Math.min(0.42, y * y * 0.5))) + 0.06 + row * 0.012; locks.push(blob(x, y, z, 0.17, 0.27, 0.13, x * 0.45)); } }
@@ -59,9 +60,11 @@ export const sleeve = () => part(new THREE.CylinderGeometry(0.14, 0.27, 0.42, 18
 const LINKS = 15, up = new THREE.Vector3(0, 1, 0), o = new THREE.Object3D(), p = new THREE.Vector3(), q = new THREE.Vector3(), way = new THREE.Vector3(), roll = new THREE.Quaternion();
 /** Two chains, one from each side of an agent's belt to the end of the table, that swing along as they move. */
 export class Chains {
-  constructor(scene) { this.scene = scene; this.mesh = new THREE.InstancedMesh(new THREE.TorusGeometry(0.062, 0.02, 6, 12).scale(0.72, 1.25, 1), cloths().iron, LINKS * 2); this.mesh.castShadow = true; this.mesh.frustumCulled = false; scene.add(this.mesh); }
+  constructor(scene) { this.scene = scene; this.mesh = new THREE.InstancedMesh(new THREE.TorusGeometry(0.062, 0.02, 5, 9).scale(0.72, 1.25, 1), cloths().iron, LINKS * 2); this.last = {}; scene.add(this.mesh); }
   /** `at` is the middle of the ball, `turn` which way it faces, and `home` its desk. */
   hang(at, r, turn, home) {
+    const l = this.last; if (l.home === home && Math.abs(at.x - l.x) + Math.abs(at.y - l.y) + Math.abs(at.z - l.z) + Math.abs(turn - l.turn) < 0.004) return; // nothing has moved
+    if (l.home !== home) this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(home.x, 0.8, home.z - 0.4), 2.6); this.last = { home, turn, x: at.x, y: at.y, z: at.z };
     [-1, 1].forEach((s, k) => {
       const ax = at.x + Math.cos(turn) * s * r * 1.1, ay = at.y - r * 0.66, az = at.z - Math.sin(turn) * s * r * 1.1, bx = home.x + s * (home.stand ? 0.07 : 1.31), by = home.stand ? 0.5 : 0.7, bz = home.z + (home.stand ? -0.1 : 0.1);
       const point = (t, v) => { const sag = 4 * t * (1 - t); return v.set(ax + (bx - ax) * t + s * sag * 0.16, Math.max(0.05, ay + (by - ay) * t - sag * 0.3), az + (bz - az) * t); };

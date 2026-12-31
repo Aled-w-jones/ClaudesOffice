@@ -1,6 +1,8 @@
 // The flat parts: the visitor card in the corner, alerts, and the close-up reader. All text goes in as text, never as HTML.
 import { AMBER, DEPTS, ago, clock, colorOf, drawC4, drawFace, everyone, photographers } from './draw.js';
+import { kindOf, small, view } from './scenery.js';
 import { THEMES, theme } from './theme.js';
+import { KINDS } from './views.js';
 import { BOARDS } from './world.js';
 
 const $ = s => document.querySelector(s);
@@ -40,8 +42,10 @@ export class Panel {
     $('#above').onclick = () => go.above(); $('#keys').onclick = () => this.show({ type: 'keys' }); $('#mouse').onclick = () => go.mouse(); $('#games').onclick = () => go.games(); $('#demo').onclick = () => fetch('/api/demo', { method: 'POST' });
     const d = $('#reader'); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { this.open = null; $('#view').focus(); go.resume(); });
     for (const s of ['#pass', '#tools', '#alert']) $(s).addEventListener('click', e => { if (e.detail) $('#view').focus({ preventScroll: true }); }); // so Space jumps, rather than pressing the button again
-    addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || d.open || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.code === 'KeyV') go.above(); if (e.code === 'KeyM') go.mouse(); if (e.code === 'KeyH') $('#fold').click(); if (e.code === 'KeyF') go.pick(); if (e.code === 'KeyG') go.games(); const n = /^Digit([1-9])$/.exec(e.code)?.[1]; if (n) go.nth(+n - 1); });
+    addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || d.open || go.busy() || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.code === 'KeyV') go.above(); if (e.code === 'KeyM') go.mouse(); if (e.code === 'KeyH') $('#fold').click(); if (e.code === 'KeyF') go.pick(); if (e.code === 'KeyG') go.games(); const n = /^Digit([1-9])$/.exec(e.code)?.[1]; if (n) go.nth(+n - 1); });
     $('#walls').append(...[['shots', 'Screenshots'], ['kanban', 'Kanban'], ['context', 'C4'], ['team', 'Who does what'], ['messages', 'Messages']].map(([id, name]) => el('button', { type: 'button', id: `to-${id}`, onclick: () => go.board(id) }, name)));
+    const room = ([id, name]) => el('button', { type: 'button', id: `to-room-${id}`, onclick: () => (id === 'bhop' || id === 'surf' ? go.maps(id) : go.room(id)) }, name);
+    this.rooms = el('div.rooms', { role: 'group', 'aria-label': 'Rooms', hidden: true }, [['office', 'Back to the office'], ['break', 'Break room'], ['bhop', 'Bunnyhop'], ['surf', 'Surf']].map(room)); $('#walls').append(room(['chat', 'Consultant']), this.rooms);
     // On the window rather than the reader: flipping replaces the button you clicked, and the reader would stop hearing keys.
     addEventListener('keydown', e => { const n = { ArrowRight: 1, ArrowLeft: -1 }[e.code]; if (!n || !d.open || this.open?.type !== 'shot' || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); this.flip(n); });
   }
@@ -71,12 +75,12 @@ export class Panel {
   /** Redraws the reader, but only when what it shows has changed, and without losing your place. */
   fill(f, now = false) {
     this.f = f; if (!this.open || (!now && this.later('reader', () => this.fill(this.f)))) return; const o = this.open, body = $('#reader .body');
-    if (!['keys', 'usage', 'theme'].includes(o.type) && !f) return;
+    if (!['keys', 'usage', 'theme', 'scenery'].includes(o.type) && !f) return;
     const p = o.type === 'person' ? everyone(f)[o.id] : null; if (o.type === 'person' && !p) { $('#reader').close(); return; }
     if (o.type === 'letters') this.getMail(f);
-    const key = JSON.stringify(o.type === 'letters' ? [o.to, this.mail?.floor === f.id && this.mail.stamp, [...this.wide]] : o.type === 'person' ? [p, Math.floor(Date.now() / 10_000), f.shots?.length, p.id === 'main' && f.letters] : o.type === 'keys' ? 0 : o.type === 'theme' ? theme().id : o.type === 'usage' ? [this.limits, Math.floor(Date.now() / 60_000)] : o.type === 'shot' || o.id === 'shots' ? [o.id, (f.shots || []).map(s => s.id), photographers(f).map(([p]) => p.name)] : [o.id, this.level, f.board, f.c4, f.messages, f.main.label, f.agents.map(a => [a.label, a.now, a.ask])]); if (key === this.last) return; this.last = key;
+    const key = JSON.stringify(o.type === 'letters' ? [o.to, this.mail?.floor === f.id && this.mail.stamp, [...this.wide]] : o.type === 'person' ? [p, Math.floor(Date.now() / 10_000), f.shots?.length, p.id === 'main' && f.letters] : o.type === 'keys' ? 0 : o.type === 'theme' ? theme().id : o.type === 'scenery' ? view()?.id || '' : o.type === 'usage' ? [this.limits, Math.floor(Date.now() / 60_000)] : o.type === 'shot' || o.id === 'shots' ? [o.id, (f.shots || []).map(s => s.id), photographers(f).map(([p]) => p.name)] : [o.id, this.level, f.board, f.c4, f.messages, f.main.label, f.agents.map(a => [a.label, a.now, a.ask])]); if (key === this.last) return; this.last = key;
     const top = body.scrollTop, held = document.activeElement?.closest?.('#reader .body [data-k]')?.dataset.k, opened = new Set([...body.querySelectorAll('details[open]')].map(d => d.dataset.k));
-    const [title, kids] = o.type === 'person' ? this.person(p, f) : o.type === 'keys' ? this.keys() : o.type === 'theme' ? this.themes() : o.type === 'usage' ? this.usagePage() : o.type === 'letters' ? this.letters(f, o.to) : o.type === 'shot' ? this.shot(f, o.id) : o.id === 'shots' ? this.shots(f) : this[{ kanban: 'kanban', team: 'team', messages: 'messages' }[o.id] || 'c4'](f, o.id);
+    const [title, kids] = o.type === 'person' ? this.person(p, f) : o.type === 'keys' ? this.keys() : o.type === 'theme' ? this.themes() : o.type === 'scenery' ? this.scenery() : o.type === 'usage' ? this.usagePage() : o.type === 'letters' ? this.letters(f, o.to) : o.type === 'shot' ? this.shot(f, o.id) : o.id === 'shots' ? this.shots(f) : this[{ kanban: 'kanban', team: 'team', messages: 'messages' }[o.id] || 'c4'](f, o.id);
     $('#reader h2').replaceChildren(...[].concat(title)); body.replaceChildren(...kids.flat().filter(Boolean)); for (const d of body.querySelectorAll('details')) if (opened.has(d.dataset.k)) d.open = true; body.scrollTop = top; if (held) body.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus({ preventScroll: true }); $('#reader').classList.toggle('steady', o.type === 'shot');
   }
 
@@ -84,6 +88,19 @@ export class Panel {
   themes() {
     const pick = t => { $('#reader').close(); this.go.theme(t); };
     return ['Choose a theme', [el('div.themes', null, THEMES.map(t => { const on = t === theme(); return el('button.theme', { type: 'button', 'data-k': t.id, 'aria-pressed': String(on), autofocus: on, onclick: () => pick(t) }, swatch(t.look), el('b', null, t.name, on && el('i', null, 'On now')), el('small', null, t.about)); }))]];
+  }
+
+  /** The other rooms are only listed once you are through the double doors. */
+  beyond(yes) { if (this.rooms.hidden === yes) this.rooms.hidden = !yes; }
+
+  /** The menu on the tablet: the kinds of scenery, then every view of the kind you have on. */
+  scenery() {
+    const on = view(), kind = kindOf(on), pic = id => el('img', { src: small(id), alt: '', loading: 'lazy' }), done = go => () => { $('#reader').close(); go(); };
+    const link = el('a', { href: 'https://polyhaven.com', target: '_blank', rel: 'noopener noreferrer' }, 'Poly Haven');
+    const own = el('button.theme', { type: 'button', 'data-k': 'own', 'aria-pressed': String(!on), autofocus: !on, onclick: done(() => this.go.view('')) }, el('b', null, 'The theme’s own', !on && el('i', null, 'On now')), el('small', null, 'Drawn, so there is nothing to fetch.'));
+    return ['Choose the view', [el('div.themes', null, own, KINDS.map(k => el('button.theme', { type: 'button', 'data-k': k.id, 'aria-pressed': String(k === kind), autofocus: k === kind, onclick: done(() => this.go.scenery(k.id)) }, pic(k === kind ? on.id : k.views[0][0]), el('b', null, k.name, k === kind && el('i', null, 'On now')), el('small', null, k === kind ? 'Press again for the next one.' : `${k.views.length} views`)))),
+      kind && el('h3.more-views', null, `${kind.name} views`), kind && el('div.themes', null, kind.views.map(([id, name, by]) => el('button.theme', { type: 'button', 'data-k': id, 'aria-pressed': String(id === on.id), onclick: done(() => this.go.view(id)) }, pic(id), el('b', null, name, id === on.id && el('i', null, 'On now')), el('small', null, `Photo by ${by}`)))),
+      el('p.soft', null, 'Real places, photographed all the way round. They come from ', link, ', a free collection. Each is fetched the first time you pick it, then kept on this computer.')]];
   }
 
   /** Your limits have changed. */
@@ -178,7 +195,7 @@ export class Panel {
   }
 
   keys() {
-    const rows = [['W A S D', 'Walk (hold Shift to run)'], ['Mouse', 'Look around. Click the office first, and Esc lets go.'], ['Hold Ctrl', 'Get the mouse back to use the menu. Careful: Ctrl+W still closes the tab, though it asks first.'], ['Space', 'Jump. Hold it to keep hopping, and swing the mouse with A or D to build up speed.'], ['← →', 'Turn, or flip through the screenshots when one is open'], ['Scroll', 'Step forward or back'], ['Click', 'Open what the dot is on'], ['T', 'Say something to Claude'], ['1 to 9', 'Go to Claude (1) or an agent'], ['V', 'See the whole floor from above'], ['G', 'Go to the games room. Click a game to play it, and walk away to stop.'], ['M', 'Switch between looking with the mouse and dragging'], ['H', 'Hide the card in the corner'], ['Esc', 'Close what you’re reading']];
+    const rows = [['W A S D', 'Walk (hold Shift to run)'], ['Mouse', 'Look around. Click the office first, and Esc lets go.'], ['Hold Ctrl', 'Get the mouse back to use the menu. Careful: Ctrl+W still closes the tab, though it asks first.'], ['Space', 'Jump. Hold it to keep hopping, and swing the mouse with A or D to build up speed.'], ['← →', 'Turn, or flip through the screenshots when one is open'], ['Scroll', 'Step forward or back'], ['Click', 'Open what the dot is on'], ['T', 'Say something to Claude'], ['1 to 9', 'Go to Claude (1) or an agent'], ['V', 'See the whole floor from above'], ['G', 'Go to the games room. Click a game to play it, and walk away to stop.'], ['Rooms', 'Walk up to the double doors and they open. Plan a project with Claude in the Consultant’s room, or walk into the Bunnyhop or Surf door: click the big screen to find maps, and walk through a portal to play one.'], ['Break room', 'Walk up to the arcade machine to play, or to the big screen to watch something. Claude can still call you over.'], ['R', 'In a map: start again'], ['B', 'In a map: go back to the rows of maps. From there, back to the corridor'], ['Shift or C', 'In a downloaded map: crouch'], ['E', 'In a downloaded map: press a button'], ['F, then G', 'In a downloaded map: F saves the spot you’re on, and G takes you back to it'], ['M', 'Switch between looking with the mouse and dragging'], ['H', 'Hide the card in the corner'], ['Esc', 'Close what you’re reading']];
     return ['Getting around', [el('dl.keys', null, rows.flatMap(([k, t]) => [el('dt', null, k), el('dd', null, t)]))]];
   }
 }
